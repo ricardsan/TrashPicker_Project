@@ -205,7 +205,7 @@ ne kameru, ne RobotStudio. Lēnajiem testiem vajag arī noklusējuma modeli un k
 
 ## Ierobežojumi
 
-- **Nometšanas vietas** (`DROP_LOCATIONS_MM` failā `robot/pick_sequence.py`) ir pagaidu vērtības.
+- **Nomešanas vietas** (`DROP_LOCATIONS_MM` failā `robot/pick_sequence.py`) ir pagaidu vērtības.
   Iestatiet tās savai darba šūnai.
 - **Satveršanas dziļums:** satvērējs dodas uz objekta augšējo virsmu, ko nosaka no dziļuma.
   Aizsardzības pārbaudes neļauj tam iet zem grīdas. Cik dziļi zem virsmas satvert, vēl nav

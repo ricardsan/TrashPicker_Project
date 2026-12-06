@@ -1,6 +1,6 @@
 # TrashPicker
 
-Maģistra darba projekts: kolaboratīvais robots, kas šķiro atkritumus pēc materiāla. Intel RealSense
+Kolaboratīvais robots, kas šķiro atkritumus pēc materiāla. Intel RealSense
 dziļuma kamera skatās uz darba zonu no augšas. Instanču segmentācijas modelis atrod katru objektu
 un tā klasi (**stikls, metāls, papīrs, plastmasa**). Robots paceļ objektus pa vienam un nomet katru
 savas klases konteinerā.

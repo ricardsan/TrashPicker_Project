@@ -22,6 +22,14 @@ this if RobotStudio hangs; the run carries on. Then for each target:
 over it, down, close the gripper, back up, to its class's drop location, open, home, and wait for
 'c' (next target) or 's' (stop). The list is not re-detected between picks.
 
+With --one-at-a-time (live camera only) it is: pick only the first target, the one nearest the
+camera, then back to the live view. The operator takes that object out of the real scene and
+presses 'n' again, so whatever lay under it is detected fresh; 'q' ends. Each round is its own
+experiment folder, NAME_r1, NAME_r2, ..., and experiment_summary.py adds the rounds of a scenario
+together.
+
+    python robot/robot_trash_picker.py --calibration robot/T_base_cam_home_rs.npy --one-at-a-time --experiment s5_stack3
+
 The moving parts:
 
     art_camera_client.py    the socket protocol, and the mock run
@@ -104,6 +112,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ground-truth", default=None, metavar="CSV",
                    help="with --experiment: class,x_mm,y_mm,axis_deg of each object in the base "
                         "frame, to measure position and angle errors")
+    p.add_argument("--one-at-a-time", action="store_true",
+                   help="live camera only: pick just the first target, the one nearest the camera "
+                        "(the top of a stack), then go back to the live view. Take that object out "
+                        "of the scene and press 'n' for a fresh detection, or 'q' to finish. With "
+                        "--experiment, each round is logged as its own folder NAME_r1, NAME_r2, ...")
     p.add_argument("--viz", action="store_true",
                    help="open a live 3D view (Rerun) of the RGB image, point cloud and planned "
                         "grasps in the base frame, to run beside RobotStudio")
@@ -129,6 +142,9 @@ def check_args(parser: argparse.ArgumentParser, args) -> None:
             if getattr(args, flag):
                 parser.error(f"--{flag.replace('_', '-')} means nothing with --mock, which loads "
                              f"no model and no frames")
+    if args.one_at_a_time and (args.mock or args.rosbag is not None):
+        parser.error("--one-at-a-time needs the live camera: between picks the operator takes the "
+                     "picked object out of the scene, and a recording does not change")
     if args.frame is not None and args.rosbag is None:
         parser.error("--frame needs --rosbag: with the camera, the frame is the one on screen "
                      "when 'n' is pressed")
@@ -222,72 +238,120 @@ def run_pick_session(args) -> int:
         print(f"frames from: {source.describe()}")
         print(f"calibration: {calibration}")
 
-        with started(source):
-            print("sending the robot home")
-            robot.home()
-            # The state of the gripper is unknown here, and a closed one cannot pick anything.
-            print("opening the gripper")
-            robot.grip_open()
+        one_at_a_time = args.one_at_a_time
+        round_no, total = 0, 0
+        while True:
+            round_no += 1
+            with started(source):
+                if round_no == 1:
+                    print("sending the robot home")
+                    robot.home()
+                    # The state of the gripper is unknown here, and a closed one cannot pick.
+                    print("opening the gripper")
+                    robot.grip_open()
 
-            if stop_at is None:
-                print("\nLive preview. Press 'n' when the scene is ready, or 'q' or ESC to quit. "
-                      "The keys work in the image window or in this terminal.")
-            else:
-                print(f"\nRunning inference up to frame {stop_at}. Press 'q' or ESC to quit.")
-            if station is not None:
-                shown = [name for name, visible in (("on BoardOverlay", station.show_floor),
-                                                     ("as LiveCloud", station.show_cloud))
-                         if visible]
-                print(f"That frame is also sent to RobotStudio, shown "
-                      f"{' and '.join(shown) or 'nowhere (both hidden)'}. {STOP_KEY_HELP}; "
-                      f"it works at every prompt.")
-                print("NOTE: the picture is laid on the floor rectangle FLOOR_X_MM/FLOOR_Y_MM in "
-                      "robot/floor_overlay.py. If BoardOverlay is moved in RobotStudio, the code "
-                      "must change too: see robot/rapid/TrashPickerStation/BOARD_OVERLAY_MOVE.md.")
-            snapshot = preview_until(source, detector, T_base_cam, keys, stop_at=stop_at,
-                                     view=view, station=station)
+                    if stop_at is None:
+                        print("\nLive preview. Press 'n' when the scene is ready, or 'q' or ESC "
+                              "to quit. The keys work in the image window or in this terminal.")
+                    else:
+                        print(f"\nRunning inference up to frame {stop_at}. Press 'q' or ESC to "
+                              f"quit.")
+                    if one_at_a_time:
+                        print("One at a time: only the first target is picked. Then take that "
+                              "object out of the scene and press 'n' again for a fresh detection.")
+                    if station is not None:
+                        shown = [name for name, visible in
+                                 (("on BoardOverlay", station.show_floor),
+                                  ("as LiveCloud", station.show_cloud)) if visible]
+                        print(f"That frame is also sent to RobotStudio, shown "
+                              f"{' and '.join(shown) or 'nowhere (both hidden)'}. "
+                              f"{STOP_KEY_HELP}; it works at every prompt.")
+                        print("NOTE: the picture is laid on the floor rectangle FLOOR_X_MM/"
+                              "FLOOR_Y_MM in robot/floor_overlay.py. If BoardOverlay is moved in "
+                              "RobotStudio, the code must change too: see "
+                              "robot/rapid/TrashPickerStation/BOARD_OVERLAY_MOVE.md.")
+                else:
+                    print(f"\n--- Round {round_no}: take the picked object out of the scene (and "
+                          f"anything that fell), then press 'n' for a fresh detection, or 'q' to "
+                          f"finish.")
+                snapshot = preview_until(source, detector, T_base_cam, keys, stop_at=stop_at,
+                                         view=view, station=station)
 
-        if snapshot is None:
-            print("Quit before picking anything. The robot is at home.")
-            return 0
+            if snapshot is None:
+                if round_no == 1:
+                    print("Quit before picking anything. The robot is at home.")
+                else:
+                    print(f"Finished: {round_no - 1} round(s), {total} pick sequence(s). The robot "
+                          f"is at home.")
+                return 0
 
-        print(f"\nDetections on frame {snapshot.frame_index}, nearest the camera first:")
-        for reason in snapshot.dropped:
-            print(f"  not in the list -- {reason}")
-        if not snapshot.targets:
-            print("Nothing to pick. The robot is at home.")
-            return 0
-        print(format_targets(snapshot.targets))
-        show_in_station(snapshot, T_base_cam, station)
+            completed = pick_from_snapshot(
+                snapshot, robot, keys, args, view=view, station=station, T_base_cam=T_base_cam,
+                meta={"source": source.describe(), "model": str(weights),
+                      "calibration": str(calibration), "synthetic_calibration": synthetic},
+                round_no=round_no if one_at_a_time else None)
+            if completed is None:                       # nothing pickable on that frame
+                if not one_at_a_time:
+                    return 0
+                print("Nothing to pick on that frame. Rearrange or press 'q' to finish.")
+                continue
+            total += completed
+            if not one_at_a_time:
+                return 0
 
-        log = None
-        if args.experiment:
-            log = ExperimentLog(args.experiment, {
-                "source": source.describe(), "rosbag": args.rosbag or "",
-                "frame": snapshot.frame_index, "model": str(weights),
-                "conf": DEFAULT_CONF if args.conf is None else args.conf,
-                "calibration": str(calibration), "synthetic_calibration": synthetic,
-                "T_base_cam": calibration_meta(T_base_cam), "host": args.host,
-            }, root=args.experiments_dir or EXPERIMENTS_DIR, ground_truth=args.ground_truth)
-            log.snapshot(snapshot, T_base_cam)
-            print(f"experiment: {log.dir}")
-        if view is not None:
-            view.snapshot(snapshot.frame_index, snapshot.targets)
 
-        def on_picked(rank, target, ran):
-            verdict = (ask_verdict(keys) if log is not None else "") if ran else "not run"
-            if log is not None:
-                log.pick(rank, target, ran, verdict)
-            if view is not None:
-                view.pick_result(rank, target, verdict or "done")
+def pick_from_snapshot(snapshot, robot, keys, args, *, view, station, T_base_cam, meta,
+                       round_no=None) -> int | None:
+    """Log, show and pick from one snapshot. How many sequences ran, or None for nothing to pick.
 
-        hook = on_picked if (log is not None or view is not None) else None
-        completed = run_picks(robot, snapshot.targets, keys, on_picked=hook)
-        print(f"\nFinished {completed} pick sequence(s).")
+    `round_no` is set in --one-at-a-time: only the first target, the one nearest the camera, is
+    picked, and the experiment folder is NAME_r<round_no>, tagged with the scenario and round so
+    experiment_summary.py can add the rounds together.
+    """
+    print(f"\nDetections on frame {snapshot.frame_index}, nearest the camera first:")
+    for reason in snapshot.dropped:
+        print(f"  not in the list -- {reason}")
+    if not snapshot.targets:
+        print("Nothing to pick. The robot is at home.")
+        return None
+    print(format_targets(snapshot.targets))
+    show_in_station(snapshot, T_base_cam, station)
+    targets = snapshot.targets if round_no is None else snapshot.targets[:1]
+    if round_no is not None:
+        print(f"One at a time: picking only #1 ({targets[0].name}).")
+
+    log = None
+    if args.experiment:
+        name = args.experiment if round_no is None else f"{args.experiment}_r{round_no}"
+        log = ExperimentLog(name, {
+            "source": meta["source"], "rosbag": args.rosbag or "",
+            "frame": snapshot.frame_index, "model": meta["model"],
+            "conf": DEFAULT_CONF if args.conf is None else args.conf,
+            "calibration": meta["calibration"],
+            "synthetic_calibration": meta["synthetic_calibration"],
+            "T_base_cam": calibration_meta(T_base_cam), "host": args.host,
+            "scenario": args.experiment, "round": round_no or 1,
+            "one_at_a_time": round_no is not None,
+        }, root=args.experiments_dir or EXPERIMENTS_DIR, ground_truth=args.ground_truth)
+        log.snapshot(snapshot, T_base_cam)
+        print(f"experiment: {log.dir}")
+    if view is not None:
+        view.snapshot(snapshot.frame_index, snapshot.targets)
+
+    def on_picked(rank, target, ran):
+        verdict = (ask_verdict(keys) if log is not None else "") if ran else "not run"
         if log is not None:
-            log.finish(completed)
-            print(f"experiment written to {log.dir}")
-    return 0
+            log.pick(rank, target, ran, verdict)
+        if view is not None:
+            view.pick_result(rank, target, verdict or "done")
+
+    hook = on_picked if (log is not None or view is not None) else None
+    completed = run_picks(robot, targets, keys, on_picked=hook)
+    print(f"\nFinished {completed} pick sequence(s).")
+    if log is not None:
+        log.finish(completed)
+        print(f"experiment written to {log.dir}")
+    return completed
 
 
 def main(argv=None) -> int:

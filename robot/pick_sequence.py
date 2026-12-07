@@ -4,6 +4,7 @@ Nothing here knows about cameras. A Target comes in with its position already in
 """
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -18,14 +19,15 @@ from robot.perception import Target  # noqa: E402
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>  DUMMY DROP LOCATIONS -- EDIT THESE BY HAND  <<<<<<<<<<<<<<<<<<<<<<<<
 #
 # Where each class is released: (x, y, z) in mm, in the robot's base frame, keyed by class id.
-# These are placeholders, copied from pDrop0..pDrop3 in rapid/ArtCamera.modx. They are NOT measured
-# against any real bin. check_drop_locations() refuses at startup anything the controller would
+# The bins of the table setup, in a row behind the robot at x -350, measured from the cross
+# (2026-12-06). These are what the robot is sent to; pDrop0..pDrop3 in rapid/ArtCamera.modx are
+# not used. check_drop_locations() refuses at startup anything the controller would
 # reject, and a class with no entry here is skipped before the robot moves.
 DROP_LOCATIONS_MM: dict[int, tuple[float, float, float]] = {
-    0: (165.0, -675.0, 120.0),      # glass - orange
-    1: (450.0, -675.0, 120.0),      # metal
-    2: (165.0, -380.0, 120.0),      # paper - blue
-    3: (450.0, -380.0, 120.0),      # plastic - yellow
+    0: (-350.0, 505.0, 120.0),      # glass - orange
+    1: (-350.0, 210.0, 120.0),      # metal
+    2: (-350.0, -380.0, 120.0),      # paper - blue
+    3: (-350.0, -85.0, 120.0),      # plastic - yellow
 }
 # #################################################################################################
 
@@ -51,6 +53,14 @@ GRASP_Z_MAX_MM = APPROACH_Z_MM
 # base's +x, anticlockwise seen from above. 0 is along the base's x, read off the RobotStudio station.
 FINGER_CLOSE_AXIS_AT_RZ0_DEG = 0.0
 
+
+# The bins are behind the robot and the objects in front of it. RAPID moves in straight lines
+# (MoveL), and a straight line from in front to behind passes next to the base's z axis, through the
+# robot itself, where the controller stops with a singularity or reach error. So a move whose line
+# comes nearer the axis than this goes round the base instead, on an arc at the approach height.
+BASE_CLEARANCE_MM = 300.0
+ARC_STEP_DEG = 30.0                 # each chord then stays within 3.5% of the arc's radius
+ARC_MIN_RADIUS_MM = 350.0           # never swing the tool closer to the base than this
 
 EXTRINSICS_HINT = ("This position comes from the extrinsics in use, named at the start of the run. "
                    "--calibration changes them.")
@@ -84,6 +94,47 @@ def gripper_rz_deg(base_axis_deg: float | None) -> float | None:
     return (base_axis_deg + 90.0 - FINGER_CLOSE_AXIS_AT_RZ0_DEG + 90.0) % 180.0 - 90.0
 
 
+# pHome's orientation in rapid/ArtCamera.modx, [q1 q2 q3 q4] = [w x y z]: turned 180 degrees about y,
+# so the tool's z points straight down. A move with rz is OrientZYX(rz, 0, 0) * pHome.rot.
+HOME_QUATERNION = (0.0, 0.0, 1.0, 0.0)
+
+
+def _quaternion_product(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2)
+
+
+def _angle(degrees: float) -> float:
+    """In (-180, 180], rounded, so 180 and -180 (and -0.0) print the same."""
+    value = round(degrees, 3)
+    value = (value + 180.0) % 360.0 - 180.0
+    return 180.0 if value == -180.0 else value + 0.0
+
+
+def tcp_orientation(rz_deg: float | None) -> dict:
+    """The orientation RAPID gives the TCP for a move with rz (None keeps pHome's): the quaternion
+    q1..q4 as in a robtarget, and Euler ZYX angles as RobotStudio shows them (degrees)."""
+    half = math.radians(rz_deg or 0.0) / 2.0
+    w, x, y, z = _quaternion_product((math.cos(half), 0.0, 0.0, math.sin(half)), HOME_QUATERNION)
+    ez = math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+    ey = math.degrees(math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x)))))
+    ex = math.degrees(math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)))
+    return {"tcp_q1": round(w, 6) + 0.0, "tcp_q2": round(x, 6) + 0.0, "tcp_q3": round(y, 6) + 0.0,
+            "tcp_q4": round(z, 6) + 0.0,
+            "tcp_rz_deg": _angle(ez), "tcp_ry_deg": _angle(ey), "tcp_rx_deg": _angle(ex)}
+
+
+def grasp_pose(target: Target) -> dict:
+    """Where the TCP goes for `target` and how it is turned: the grasp point, the approach plane above
+    it, and tcp_orientation. The same numbers pick_and_place sends."""
+    x, y, _ = target.xyz_base_mm
+    rz = gripper_rz_deg(target.base_axis_deg)
+    return {"tcp_x_mm": x, "tcp_y_mm": y, "tcp_z_mm": grasp_z_for(target),
+            "approach_z_mm": APPROACH_Z_MM, "rz_deg": rz, **tcp_orientation(rz)}
+
+
 def grasp_z_for(target: Target) -> float:
     """The z the TCP goes down to for `target`. One place, so the log and the viewer agree with the move."""
     perceived_z = target.xyz_base_mm[2]
@@ -96,6 +147,37 @@ def grasp_z_for(target: Target) -> float:
     # still keeps whatever this returns above the floor.
     return perceived_z
     # #############################################################################################
+
+
+def distance_from_base_axis(start_xy, end_xy) -> float:
+    """How near the straight line from start to end (x, y in mm) comes to the base's z axis."""
+    (x0, y0), (x1, y1) = start_xy, end_xy
+    dx, dy = x1 - x0, y1 - y0
+    length2 = dx * dx + dy * dy
+    t = 0.0 if length2 == 0 else max(0.0, min(1.0, -(x0 * dx + y0 * dy) / length2))
+    return math.hypot(x0 + t * dx, y0 + t * dy)
+
+
+def around_the_base(start_xy, end_xy, z: float) -> list[tuple[float, float, float]]:
+    """The points between start and end that keep a straight-line move clear of the base.
+
+    Empty when the straight line is already clear. Otherwise points on an arc round the base at
+    height z, every ARC_STEP_DEG at most, the last one straight above `end`. The angle runs from
+    start to end without crossing behind the robot (+-180 degrees), the way axis 1 can turn.
+    """
+    if distance_from_base_axis(start_xy, end_xy) >= BASE_CLEARANCE_MM:
+        return []
+    a0, a1 = (math.atan2(y, x) for x, y in (start_xy, end_xy))
+    r0, r1 = (max(ARC_MIN_RADIUS_MM, math.hypot(x, y)) for x, y in (start_xy, end_xy))
+    steps = max(1, math.ceil(abs(a1 - a0) / math.radians(ARC_STEP_DEG)))
+    points = []
+    for k in range(1, steps + 1):
+        f = k / steps
+        angle, radius = a0 + f * (a1 - a0), r0 + f * (r1 - r0)
+        points.append((round(radius * math.cos(angle), 1), round(radius * math.sin(angle), 1), z))
+    if math.hypot(*end_xy) >= ARC_MIN_RADIUS_MM:    # the last point straight above the end itself
+        points[-1] = (float(end_xy[0]), float(end_xy[1]), z)
+    return points
 
 
 def pick_and_place(robot: ArtCameraClient, target: Target) -> bool:
@@ -146,6 +228,9 @@ def pick_and_place(robot: ArtCameraClient, target: Target) -> bool:
     try:
         print(f"  moving back up: ({x:.1f}, {y:.1f}, {APPROACH_Z_MM:.1f}{turned})")
         robot.move_to(cls, x, y, APPROACH_Z_MM, rz)
+        for via in around_the_base((x, y), drop[:2], APPROACH_Z_MM):
+            print(f"  round the base: ({via[0]:.1f}, {via[1]:.1f}, {via[2]:.1f})")
+            robot.move_to(cls, *via)
         print(f"  moving to the drop location for {target.name}: {drop}")
         robot.move_to(cls, *drop)
     except MoveRejected as rejection:

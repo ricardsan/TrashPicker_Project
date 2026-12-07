@@ -48,6 +48,8 @@ INTR = Intrinsics()
     ["--rosbag", "clip", "--no-station", "--hide-rgb"],
     ["--rosbag", "clip", "--no-station", "--hide-cloud"],
     ["--frame", "3"],
+    ["--one-at-a-time", "--rosbag", "clip.db3"],
+    ["--mock", "--one-at-a-time"],
 ])
 def test_flags_that_mean_nothing_together_are_refused(argv):
     with pytest.raises(SystemExit) as exit_info:
@@ -502,3 +504,49 @@ def test_the_default_frame_is_the_last_one(rapid, no_window, rs_or_stub, monkeyp
     assert cli.main(["--port", str(rapid.port), "--rosbag", f"{CLIPS[2]}.db3",
                      "--calibration", str(DEMO_CALIBRATION)]) == 0
     assert "Detections on frame 141" in capsys.readouterr().out
+
+
+# =============================================================================
+# --one-at-a-time: pick the first target, then a fresh detection after the operator clears it
+# =============================================================================
+def test_one_at_a_time_picks_only_the_first_target_and_detects_again(rapid, fake_inputs,
+                                                                     monkeypatch, capsys):
+    args, source = fake_inputs
+    camera = FakeSource(source.frames * 3)
+    monkeypatch.setattr(cli, "RealSenseSource", lambda: camera)
+    presses = iter([None, None, "n",         # round 1: drain, frame 0, frame 1 -> 'n'
+                    None, "n",               # round 2: drain, frame 2 -> 'n'
+                    None, "q"])              # round 3: drain, frame 3 -> quit
+    monkeypatch.setattr(OperatorKeys, "poll", lambda self, delay_ms=1: next(presses, None))
+    assert cli.main(["--port", str(rapid.port), "--one-at-a-time", *args]) == 0
+    assert rapid.received.count(GRIP_OPEN) >= 1 and rapid.received[:2] == [HOME, GRIP_OPEN]
+    # one pick per round, each the nearest target (class 2), and no 'c'/'s' prompt in between
+    assert picks_in(rapid.received) == ["2", "2"]
+    out = capsys.readouterr().out
+    assert "Round 2" in out and "Finished: 2 round(s), 2 pick sequence(s)" in out
+
+
+def test_one_at_a_time_logs_each_round_and_the_summary_adds_them_up(rapid, fake_inputs,
+                                                                    monkeypatch, tmp_path):
+    from robot import experiment_summary
+    args, source = fake_inputs
+    monkeypatch.setattr(cli, "RealSenseSource", lambda: FakeSource(source.frames * 3))
+    presses = iter([None, None, "n", None, "n", None, "q"])
+    monkeypatch.setattr(OperatorKeys, "poll", lambda self, delay_ms=1: next(presses, None))
+    monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "y")
+    root = tmp_path / "experiments"
+    assert cli.main(["--port", str(rapid.port), "--one-at-a-time", "--experiment", "s5_stack3",
+                     "--experiments-dir", str(root), *args]) == 0
+    folders = sorted(path.name for path in root.iterdir())
+    assert [name.split("_", 2)[2] for name in folders] == ["s5_stack3_r1", "s5_stack3_r2"]
+    runs = experiment_summary.load(root)
+    assert [(run["meta"]["scenario"], run["meta"]["round"]) for run in runs] == [
+        ("s5_stack3", 1), ("s5_stack3", 2)]
+    (row,) = experiment_summary.per_scenario(runs)
+    assert (row["scenario"], row["n_runs"], row["n_picks"], row["success"]) == ("s5_stack3", 2, 2, 2)
+
+
+def test_the_summary_groups_older_runs_by_their_folder_name():
+    from robot.experiment_summary import scenario_of
+    assert scenario_of({"name": "20261127_141500_s1_easy", "meta": {}}) == "s1_easy"
+    assert scenario_of({"name": "odd", "meta": {}}) == "odd"

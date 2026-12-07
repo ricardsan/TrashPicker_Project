@@ -1,17 +1,25 @@
 """The order of things a robot is told, and what happens when it says no."""
 from __future__ import annotations
 
+import math
 import pytest
 
 from robot.art_camera_client import Z_TABLE_MM, ArtCameraClient, RobotError
 from robot.mock.fake_rapid import DROP, FakeRapid
 from robot import pick_sequence
-from robot.pick_sequence import (APPROACH_Z_MM, DROP_LOCATIONS_MM, FINGER_CLOSE_AXIS_AT_RZ0_DEG,
+from robot.pick_sequence import (APPROACH_Z_MM, around_the_base, DROP_LOCATIONS_MM, FINGER_CLOSE_AXIS_AT_RZ0_DEG,
                                  GRASP_Z_MAX_MM, GRASP_Z_MIN_MM, PickAborted, gripper_rz_deg,
                                  pick_and_place, run_picks)
 from synthetic import ScriptedKeys, make_target
 
 HOME, GRIP_OPEN, GRIP_CLOSE = "-1,0,0,0", "-2,0,0,0", "-3,0,0,0"
+
+
+def to_the_drop(cls, x, y):
+    """The messages from over (x, y) to cls's drop location: round the base if it has to, then down."""
+    drop = DROP_LOCATIONS_MM[cls]
+    return ([f"{cls},{vx:.1f},{vy:.1f},{vz:.1f}" for vx, vy, vz in around_the_base((x, y), drop[:2], APPROACH_Z_MM)]
+            + [f"{cls},{drop[0]:.1f},{drop[1]:.1f},{drop[2]:.1f}"])
 
 
 def session(script):
@@ -31,7 +39,7 @@ def test_the_whole_sequence_in_order(client, rapid):
         "2,400.0,100.0,120.0",      # straight down to the z it perceived
         GRIP_CLOSE,
         "2,400.0,100.0,400.0",      # back up to where it started
-        "2,500.0,-300.0,250.0",     # the drop location for class 2
+        *to_the_drop(2, 400.0, 100.0),  # round the base to the drop location for class 2
         GRIP_OPEN,
         HOME,
     ]
@@ -47,7 +55,7 @@ def test_it_ends_at_home_with_the_gripper_open(client, rapid):
 def test_each_class_goes_to_its_own_drop_location(client, rapid, cls):
     pick_and_place(client, make_target(cls=cls))
     x, y, z = DROP_LOCATIONS_MM[cls]
-    assert rapid.received[4] == f"{cls},{x:.1f},{y:.1f},{z:.1f}"
+    assert rapid.received[rapid.received.index(GRIP_OPEN) - 1] == f"{cls},{x:.1f},{y:.1f},{z:.1f}"
 
 
 def test_the_descent_is_vertical_and_the_climb_retraces_it(client, rapid):
@@ -165,7 +173,7 @@ def test_over_down_and_up_carry_the_rz_and_the_drop_does_not(client, rapid):
         "2,400.0,100.0,120.0,-45.0",
         GRIP_CLOSE,
         "2,400.0,100.0,400.0,-45.0",
-        "2,500.0,-300.0,250.0",
+        *to_the_drop(2, 400.0, 100.0),
         GRIP_OPEN,
         HOME,
     ]
@@ -272,13 +280,15 @@ def test_c_moves_on_to_the_second_target_in_the_list(client, rapid):
                make_target(cls=1, base=(350.0, 0.0, 100.0))]
     assert run_picks(client, targets, ScriptedKeys(waited=["c"])) == 2
     moves = [message for message in rapid.received if not message.startswith("-")]
-    assert moves[0].startswith("0,300.0") and moves[4].startswith("1,350.0")
+    second = moves.index(next(m for m in moves if m.startswith("1,350.0")))
+    assert moves[0].startswith("0,300.0") and moves[second:second + 2] == ["1,350.0,0.0,400.0", "1,350.0,0.0,100.0"]
 
 
 def test_s_stops_with_the_robot_at_home_and_the_rest_untouched(client, rapid, capsys):
     targets = [make_target(base=(300.0, 0.0, 100.0)), make_target(base=(350.0, 0.0, 100.0))]
     assert run_picks(client, targets, ScriptedKeys(waited=["s"])) == 1
-    assert not any("350.0" in message for message in rapid.received)
+    assert not any(message.startswith(("0,350.0,0.0", "1,350.0,0.0", "2,350.0,0.0", "3,350.0,0.0"))
+                   for message in rapid.received)
     assert rapid.received[-1] == HOME
     assert "Stopping" in capsys.readouterr().out
 
@@ -321,3 +331,37 @@ def test_every_target_gets_a_turn_and_the_count_is_of_placed_objects(client):
 def test_nothing_in_the_list_sends_nothing(client, rapid):
     assert run_picks(client, [], ScriptedKeys()) == 0
     assert rapid.received == []
+
+
+# =============================================================================
+# the drop move goes round the base, not through it
+# =============================================================================
+from robot.pick_sequence import (ARC_MIN_RADIUS_MM, ARC_STEP_DEG, BASE_CLEARANCE_MM,  # noqa: E402
+                                 around_the_base, distance_from_base_axis)
+
+
+def test_a_line_in_front_of_the_base_needs_no_detour():
+    assert around_the_base((300.0, -270.0), (600.0, 200.0), 400.0) == []
+
+
+@pytest.mark.parametrize("drop", [(-350.0, 505.0), (-350.0, 210.0), (-350.0, -85.0), (-350.0, -380.0)])
+@pytest.mark.parametrize("pick", [(302.1, -268.8), (298.8, 0.1), (150.0, 250.0), (450.0, -350.0)])
+def test_every_leg_to_a_bin_behind_the_robot_stays_clear_of_the_base(pick, drop):
+    via = around_the_base(pick, drop, 400.0)
+    if not via:                                          # the straight line is already clear
+        assert distance_from_base_axis(pick, drop) >= BASE_CLEARANCE_MM
+        return
+    assert via[-1][:2] == drop and all(z == 400.0 for _, _, z in via)
+    legs = [pick] + [p[:2] for p in via]
+    floor = ARC_MIN_RADIUS_MM * math.cos(math.radians(ARC_STEP_DEG / 2)) - 1
+    assert distance_from_base_axis(legs[0], legs[1]) >= min(floor, 0.95 * math.hypot(*pick))
+    for a, b in zip(legs[1:], legs[2:]):
+        assert distance_from_base_axis(a, b) >= floor
+    # never through the back (+-180 degrees), which axis 1 cannot turn through
+    angles = [math.degrees(math.atan2(y, x)) for x, y in legs]
+    assert all(abs(b - a) <= ARC_STEP_DEG + 0.1 for a, b in zip(angles, angles[1:]))
+
+
+def test_the_move_that_got_stuck_now_goes_round():
+    assert distance_from_base_axis((302.1, -268.8), (-350.0, 210.0)) < BASE_CLEARANCE_MM
+    assert len(around_the_base((302.1, -268.8), (-350.0, 210.0), 400.0)) >= 6

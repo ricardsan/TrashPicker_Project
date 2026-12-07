@@ -25,8 +25,12 @@ REAL_EXCHANGE = sf.StationFeed._exchange   # conftest swaps it for a recorder; s
 ADDIN_SOURCE = (Path(__file__).resolve().parents[1] / "rapid" / "TrashPickerStation"
                 / "StationAddin.cs")
 INTR = Intrinsics()
-T_DOWN = np.array([[0.0, -1.0, 0.0, 0.6],
-                   [-1.0, 0.0, 0.0, 0.0],
+# The test cameras are placed relative to the rectangle's centre (they were written for the centre
+# at 670, -5 mm), so the tests hold wherever BoardOverlay is moved.
+SHIFT_M = np.array([(FLOOR_X_MM[0] + FLOOR_X_MM[1]) / 2 - 670.0,
+                    (FLOOR_Y_MM[0] + FLOOR_Y_MM[1]) / 2 + 5.0, 0.0]) / 1000.0
+T_DOWN = np.array([[0.0, -1.0, 0.0, 0.6 + SHIFT_M[0]],
+                   [-1.0, 0.0, 0.0, 0.0 + SHIFT_M[1]],
                    [0.0, 0.0, -1.0, 1.0],
                    [0.0, 0.0, 0.0, 1.0]])
 
@@ -45,7 +49,7 @@ def looking_at(eye, target) -> np.ndarray:
     return T
 
 
-T_TILTED = looking_at((-0.15, 0.08, 1.1), (0.65, -0.02, 0.0))
+T_TILTED = looking_at(np.array((-0.15, 0.08, 1.1)) + SHIFT_M, np.array((0.65, -0.02, 0.0)) + SHIFT_M)
 
 
 def floor_depth(T: np.ndarray) -> np.ndarray:

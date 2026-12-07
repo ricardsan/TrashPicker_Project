@@ -10,7 +10,7 @@ import pytest
 from robot import experiment as ex
 from robot import experiment_summary as summary
 from robot.frame_selection import Snapshot
-from robot.pick_sequence import grasp_z_for, gripper_rz_deg
+from robot.pick_sequence import grasp_pose, grasp_z_for, gripper_rz_deg
 from synthetic import Intrinsics, ScriptedKeys, make_target
 
 INTR = Intrinsics(width=32, height=24, fx=30.0, fy=31.0, ppx=15.5, ppy=11.5)
@@ -94,6 +94,11 @@ def test_an_experiment_writes_the_snapshot_targets_picks_and_cloud(tmp_path):
     assert rows[1]["err_xy_mm"] == ""                                  # no glass in the ground truth
     assert float(rows[0]["grasp_z_mm"]) == grasp_z_for(targets[0])
     assert float(rows[0]["rz_deg"]) == pytest.approx(gripper_rz_deg(30.0))
+    pose = grasp_pose(targets[0])                                       # the end effector at the grasp
+    for column in ("tcp_q1", "tcp_q2", "tcp_q3", "tcp_q4", "tcp_rz_deg", "tcp_rx_deg"):
+        assert float(rows[0][column]) == pytest.approx(pose[column], abs=0.01)
+    assert float(rows[0]["approach_z_mm"]) == pytest.approx(pose["approach_z_mm"])
+    assert rows[0]["u_px"] != "" and rows[0]["x_cam_mm"] != "" and rows[0]["centroid_on_mask"] in "01"
 
     picks = read(log.dir / "picks.csv")
     assert [(p["rank"], p["sequence_ran"], p["verdict"]) for p in picks] == \
@@ -162,7 +167,13 @@ def test_the_summary_writes_tables_and_figures(tmp_path):
     out = tmp_path / "summary"
     assert summary.main(["--experiments", str(tmp_path / "exp"), "--out", str(out)]) == 0
     assert {path.name for path in out.iterdir()} == {
-        "per_experiment.csv", "per_class.csv", "success_by_class.png", "position_error_by_class.png"}
+        "per_experiment.csv", "per_scenario.csv", "per_class.csv", "success_by_class.png",
+        "position_error_by_class.png", "all_targets.csv", "all_picks.csv", "statistics.csv"}
+    stats = read(out / "statistics.csv")
+    conf = [row for row in stats if row["class"] == "all" and row["column"] == "conf"]
+    assert len(conf) == 1 and conf[0]["n"] == "1"
+    picks = read(out / "all_picks.csv")
+    assert picks[0]["experiment"].endswith("_a") and picks[0]["tcp_q3"] != ""
 
 
 def test_the_summary_refuses_an_empty_folder(tmp_path):

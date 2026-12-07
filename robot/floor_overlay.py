@@ -32,8 +32,8 @@ import numpy as np
 
 from robot.pick_sequence import FINGER_CLOSE_AXIS_AT_RZ0_DEG, gripper_rz_deg
 
-FLOOR_X_MM = (-40.0, 1380.0)            # the surface in the station: X from the robot to the far end
-FLOOR_Y_MM = (-390.0, 380.0)
+FLOOR_X_MM = (-476.0, 944.0)            # the surface in the station, centred under the camera at
+FLOOR_Y_MM = (-442.0, 328.0)            # X 234, Y -57 (table setup, 2026-12-04; was -40..1380, -390..380)
 MM_PER_PX = 1.0
 UNSEEN_BGR = (60, 60, 60)
 

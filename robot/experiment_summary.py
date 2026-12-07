@@ -7,8 +7,15 @@ Writes to --out:
 
     per_experiment.csv   one row per run: targets found, ground-truth objects matched (detection
                          recall), picks attempted, sequences run, verdicts, success rate
+    per_scenario.csv     the same added up per scenario: the rounds NAME_r1, NAME_r2, ... of a
+                         --one-at-a-time run count as one scenario
     per_class.csv        the same pooled by class, plus position and axis errors where ground truth
                          was given: mean, median, 95th percentile, max
+    all_targets.csv      every target of every run in one table (experiment column first): detection
+                         centroid and axis, base position, grasp pose of the end effector
+    all_picks.csv        the same for every pick, with the verdicts
+    statistics.csv       per class (and "all"): n, mean, std, min, median, max of the numbers above
+                         (confidence, positions, grasp z, axes, rz, durations, errors)
     success_by_class.png
     position_error_by_class.png   (only with ground truth)
 
@@ -87,6 +94,37 @@ def per_experiment(runs: list[dict]) -> list[dict]:
     return rows
 
 
+def scenario_of(run: dict) -> str:
+    """The scenario a run belongs to: meta's "scenario" (robot_trash_picker.py --one-at-a-time
+    writes one folder per round, NAME_r1, NAME_r2, ...), else the folder name without its
+    date_time_ prefix, for runs logged before the field existed."""
+    scenario = run["meta"].get("scenario")
+    if scenario:
+        return scenario
+    parts = run["name"].split("_", 2)
+    return parts[2] if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit() else run["name"]
+
+
+def per_scenario(runs: list[dict]) -> list[dict]:
+    """per_experiment's counts added up over every run (round) of each scenario."""
+    groups = defaultdict(list)
+    for run in runs:
+        groups[scenario_of(run)].append(run)
+    rows = []
+    for scenario in sorted(groups):
+        members = groups[scenario]
+        picks = [pick for run in members for pick in run["picks"]]
+        verdicts = [pick["verdict"] for pick in picks]
+        success, fail = verdicts.count("success"), verdicts.count("fail")
+        rows.append({
+            "scenario": scenario, "n_runs": len(members),
+            "n_targets": sum(len(run["targets"]) for run in members),
+            "n_picks": len(picks), "n_ran": sum(int(pick["sequence_ran"]) for pick in picks),
+            "success": success, "fail": fail, "skipped": verdicts.count("skipped"),
+            "not_run": verdicts.count("not run"), "success_rate": _rate(success, fail)})
+    return rows
+
+
 def per_class(runs: list[dict]) -> tuple[list[dict], dict[str, list[float]]]:
     counts = defaultdict(lambda: defaultdict(int))
     xy_errors, axis_errors = defaultdict(list), defaultdict(list)
@@ -115,11 +153,51 @@ def per_class(runs: list[dict]) -> tuple[list[dict], dict[str, list[float]]]:
     return rows, dict(xy_errors)
 
 
+# The columns statistics.csv describes, and the table each comes from.
+STAT_COLUMNS = {
+    "targets": ["conf", "u_px", "v_px", "image_axis_deg", "z_cam_m", "x_mm", "y_mm", "z_mm",
+                "axis_deg", "rz_deg", "grasp_z_mm", "tcp_rz_deg"],
+    "picks": ["duration_s", "err_xy_mm", "err_axis_deg"],
+}
+
+
+def combined(runs: list[dict], key: str) -> list[dict]:
+    """Every row of `key` (targets or picks) of every run, with the run's name in front."""
+    rows = []
+    for run in runs:
+        for row in run[key]:
+            rows.append({"experiment": run["name"], **{k: v for k, v in row.items() if k != "experiment"}})
+    return rows
+
+
+def statistics_rows(runs: list[dict]) -> list[dict]:
+    """n, mean, std, min, median, max per class (and over all classes) of STAT_COLUMNS."""
+    out = []
+    for table, columns in STAT_COLUMNS.items():
+        rows = combined(runs, table)
+        groups = defaultdict(list)
+        for row in rows:
+            groups[row.get("class", "")].append(row)
+        groups = {"all": rows, **{cls: groups[cls] for cls in sorted(groups)}}
+        for cls, members in groups.items():
+            for column in columns:
+                values = [v for v in (_float(row.get(column)) for row in members) if v is not None]
+                if not values:
+                    continue
+                out.append({"table": table, "class": cls, "column": column, "n": len(values),
+                            "mean": round(statistics.fmean(values), 3),
+                            "std": round(statistics.stdev(values), 3) if len(values) > 1 else "",
+                            "min": round(min(values), 3), "median": round(statistics.median(values), 3),
+                            "max": round(max(values), 3)})
+    return out
+
+
 def write_rows(path: Path, rows: list[dict]) -> None:
     if not rows:
         return
+    fields = list(dict.fromkeys(key for row in rows for key in row))     # older runs lack columns
     with open(path, "w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(handle, fieldnames=fields, restval="")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -179,8 +257,13 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     run_rows = per_experiment(runs)
     class_rows, xy_errors = per_class(runs)
+    scenario_rows = per_scenario(runs)
     write_rows(out / "per_experiment.csv", run_rows)
+    write_rows(out / "per_scenario.csv", scenario_rows)
     write_rows(out / "per_class.csv", class_rows)
+    write_rows(out / "all_targets.csv", combined(runs, "targets"))
+    write_rows(out / "all_picks.csv", combined(runs, "picks"))
+    write_rows(out / "statistics.csv", statistics_rows(runs))
     written = [] if args.no_figures else figures(out, class_rows, xy_errors)
 
     print(f"{len(runs)} experiment(s)\n")
@@ -190,7 +273,13 @@ def main(argv=None) -> int:
         rate = "" if row["success_rate"] == "" else f"{row['success_rate'] * 100:.0f}%"
         print(f"{row['class']:<10}{row['n_targets']:>8}{row['n_picks']:>7}{row['success']:>5}"
               f"{row['fail']:>6}{rate:>7}{row['err_xy_mean_mm']!s:>10}{row['err_xy_p95_mm']!s:>9}")
-    print(f"\nwrote {out / 'per_experiment.csv'}, {out / 'per_class.csv'}"
+    print(f"\n{'scenario':<28}{'runs':>5}{'picks':>7}{'ok':>5}{'fail':>6}{'rate':>7}")
+    for row in scenario_rows:
+        rate = "" if row["success_rate"] == "" else f"{row['success_rate'] * 100:.0f}%"
+        print(f"{row['scenario']:<28}{row['n_runs']:>5}{row['n_picks']:>7}{row['success']:>5}"
+              f"{row['fail']:>6}{rate:>7}")
+    print(f"\nwrote {out / 'per_experiment.csv'}, {out / 'per_scenario.csv'}, "
+          f"{out / 'per_class.csv'}, all_targets.csv, all_picks.csv, statistics.csv"
           + "".join(f", {path.name}" for path in written))
     return 0
 

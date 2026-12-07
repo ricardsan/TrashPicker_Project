@@ -57,7 +57,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from camera.charuco import (BOARDS, detect_pose, make_board,  # noqa: E402
                             reference_distances_mm, reference_points)
 from robot.board_demo_calibration import (DEFAULT_BOARD_AT_MM, MAX_RMS_PX, MIN_FRAMES,  # noqa: E402
-                                          _xyz, board_in_base, combine_poses, compose)
+                                          _xy, _xyz, board_from_points, board_in_base,
+                                          combine_poses, compose)
 from robot.floor_overlay import (FLOOR_X_MM, FLOOR_Y_MM, MM_PER_PX, floor_picture,  # noqa: E402
                                  for_robotstudio)
 from robot.frame_selection import resolve_bag  # noqa: E402
@@ -93,6 +94,12 @@ _parser.add_argument("--camera-at", type=_xyz, default=None, metavar="X,Y,Z",
                      help="the camera centre measured from the cross on the floor, mm: places the "
                           "first run's frame on BoardOverlay under it (default: board centre at "
                           f"{DEFAULT_BOARD_AT_MM[0]:.0f},{DEFAULT_BOARD_AT_MM[1]:.0f})")
+_parser.add_argument("--board-yaw", type=float, default=0.0, metavar="DEG",
+                     help="with --camera-at: the first run's board turned DEG from base +X, "
+                          "counter-clockwise seen from above (default: 0)")
+_parser.add_argument("--board-points", type=_xy, nargs=3, default=None, metavar="X,Y",
+                     help="the first run's board placed on P0 P1 P2 measured with a ruler from the "
+                          "cross (place and turn); --camera-at is then only compared")
 _parser.add_argument("--no-station", action="store_true",
                      help="do not send the chosen frame to RobotStudio's BoardOverlay")
 _args = _parser.parse_args()
@@ -307,12 +314,18 @@ def place_board(T_cam_board, camera_at_mm):
     kur dēli novieto, tāpēc dēli pabīda tā, lai kamera nonāk izmērītajā X, Y. Bez mērījuma dēļa
     centrs ir DEFAULT_BOARD_AT_MM, kā robot/board_demo_calibration.py.
     """
-    if camera_at_mm is None:
-        T_base_board = board_in_base(BOARD_SPEC, DEFAULT_BOARD_AT_MM, 0.0)
+    if _args.board_points is not None:
+        placed = board_from_points(BOARD_SPEC, _args.board_points)
+        print(f"  lineala punkti: dela pagrieziens {placed.yaw_deg:+.1f} grad, punkti "
+              f"{', '.join(f'{e:.1f}' for e in placed.errors_mm)} mm no dela stuuriem")
+        T_base_board = placed.T_base_board
+    elif camera_at_mm is None:
+        T_base_board = board_in_base(BOARD_SPEC, DEFAULT_BOARD_AT_MM, _args.board_yaw)
     else:
-        camera_from_board = compose(board_in_base(BOARD_SPEC, (0.0, 0.0), 0.0), T_cam_board)[:2, 3]
+        camera_from_board = compose(board_in_base(BOARD_SPEC, (0.0, 0.0), _args.board_yaw),
+                                    T_cam_board)[:2, 3]
         at_mm = np.array(camera_at_mm[:2]) - camera_from_board * 1000.0
-        T_base_board = board_in_base(BOARD_SPEC, at_mm, 0.0)
+        T_base_board = board_in_base(BOARD_SPEC, at_mm, _args.board_yaw)
     return T_base_board, compose(T_base_board, T_cam_board)
 
 
@@ -345,7 +358,8 @@ def push_to_station(annotated, T_cam_board, frame_index, T_estimate=None):
     try:
         if T_estimate is None:
             T_base_board, T_overlay = place_board(T_cam_board, _args.camera_at)
-            how = "pec dela (P0->P1 gar +X), kamera --camera-at vieta"
+            how = ("pec --board-points (lineals)" if _args.board_points is not None else
+                   f"pec dela (P0->P1 {_args.board_yaw:+.1f} grad no +X), kamera --camera-at vieta")
         else:
             T_overlay = T_estimate
             T_base_board = T_overlay @ T_cam_board
@@ -363,7 +377,8 @@ def push_to_station(annotated, T_cam_board, frame_index, T_estimate=None):
         print(f"  kamera: X={camera_mm[0]:.1f}  Y={camera_mm[1]:.1f}  Z={camera_mm[2]:.1f}")
         if _args.camera_at is not None:
             print(f"  izmeritais kamera X {_args.camera_at[0]:.1f}  Y {_args.camera_at[1]:.1f}  "
-                  f"Z {_args.camera_at[2]:.1f}: starpiba Z {camera_mm[2] - _args.camera_at[2]:+.1f} mm")
+                  f"Z {_args.camera_at[2]:.1f}: starpiba X {camera_mm[0] - _args.camera_at[0]:+.1f}  "
+                  f"Y {camera_mm[1] - _args.camera_at[1]:+.1f}  Z {camera_mm[2] - _args.camera_at[2]:+.1f} mm")
         outside = [f"P{i}" for i, p in enumerate(corners)
                    if not (FLOOR_X_MM[0] <= p[0] <= FLOOR_X_MM[1] and FLOOR_Y_MM[0] <= p[1] <= FLOOR_Y_MM[1])]
         if outside:
@@ -757,7 +772,26 @@ if result.residual_mm.mean() > MAX_MEAN_ERROR_MM:
     print("  - nepareizi dela parametri (--board?)")
     print("Iesaku atkartot, vai izmest merijumu ar lielako atlikumu.")
 
+def save_report(saved):
+    """Statistika failos blakus OUTPUT_FILE (robot/calibration_report.py), saglabats vai ne."""
+    from robot.calibration_report import write_report
+    try:
+        paths = write_report(
+            OUTPUT_FILE, T_base_cam,
+            [{"number": r.number, "points_cam": r.points_cam, "points_robot": r.points_robot,
+              "rms_px": r.rms_px, "spread": r.spread} for r in kept_runs],
+            result.residual_mm, result.reprojection_px, board=_args.board,
+            expected_mm=(EXPECTED_D01_MM, EXPECTED_D02_MM), saved=saved, problems=problems,
+            options={"camera_at": _args.camera_at, "board_yaw": _args.board_yaw,
+                     "board_points": _args.board_points, "frames": _args.frames,
+                     "rosbag": None if BAG is None else str(BAG), "force": _args.force})
+        print(f"Statistika: {paths[0]}, {paths[1]}")
+    except Exception as failure:  # noqa: BLE001 - tikai statistika
+        print(f"BRIDINAJUMS: statistika netika saglabata: {failure}")
+
+
 if problems and not _args.force:
+    save_report(saved=False)
     print()
     print("NESAGLABATS: " + "; ".join(problems) + ".")
     print("Atkarto merijumus, vai ar --force saglaba tik un ta.")
@@ -767,6 +801,7 @@ Path(OUTPUT_FILE).parent.mkdir(parents=True, exist_ok=True)
 np.save(OUTPUT_FILE, T_base_cam)
 print()
 print(f"Saglabats: {OUTPUT_FILE}")
+save_report(saved=True)
 
 # Kalibracijas kadrs uz gridas RobotStudio virsmai (pedeja merijuma kadrs): rozā = kur T_base_cam
 # liek dela punktus, zaļš = kur TCP tos aizskara, visiem paturetajiem merijumiem.

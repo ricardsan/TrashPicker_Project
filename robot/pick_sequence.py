@@ -45,7 +45,7 @@ APPROACH_Z_MM = HOME_Z_MM
 # the square of the range to an estimated 30 mm at the rig's 1.4 m, before any calibration error.
 # The camera now hangs about 0.79 m over the floor, so 10 mm covers that noise. Anything whose top
 # reads under 10 mm above the floor is skipped. Raise this if the camera goes higher.
-GRASP_Z_MARGIN_MM = 10.0
+GRASP_Z_MARGIN_MM = 1.0
 GRASP_Z_MIN_MM = Z_TABLE_MM + GRASP_Z_MARGIN_MM
 GRASP_Z_MAX_MM = APPROACH_Z_MM
 
@@ -60,7 +60,7 @@ FINGER_CLOSE_AXIS_AT_RZ0_DEG = 0.0
 # This is what an experiment's picks.csv records as finger1_*/finger2_*, and what the floor picture
 # and the 3D view draw, so it has to be the real gripper and not a length that looks right: it
 # replaced floor_overlay's 60 mm and live_view's 40 mm, neither of which was ever measured.
-FINGER_HALF_OPEN_MM = 80.0      # RG6, fully open. CHECK AGAINST THE REAL TOOL.
+FINGER_HALF_OPEN_MM = 56.0 # 80.0     # RG6, fully open. CHECK AGAINST THE REAL TOOL. 
 # #################################################################################################
 
 # How close two grasps have to be to count as tries at the same object, for the run's

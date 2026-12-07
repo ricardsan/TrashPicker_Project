@@ -17,6 +17,11 @@ only names it. README.md says what each picks.csv column means and how it was wo
     scene_cloud.ply  cycle 1 as a coloured point cloud in the robot base frame, metres
     scene_cloud.pts  the same as ASCII .pts, for RobotStudio's point-cloud import
     cycles/<NN>/     each cycle's own snapshot.png and scene_cloud.ply
+    NNN_<class>_<rank>.png            per grasp: the detector's picture it was aimed from (NNN the
+                                      grasp's number in the run, rank the #N drawn on the picture)
+    NNN_<class>_<rank>_grasping.png   the same with the grasp drawn on it: a cross where the tool
+                                      was sent, the two fingertips and their closing line. Both are
+                                      written right after the pick, before the verdict is asked
 
 A camera run detects afresh before every grasp, so it has one cycle per grasp; a --rosbag run works
 down one frame's list and has a single cycle.
@@ -55,6 +60,7 @@ import numpy as np
 
 from robot.pick_sequence import (SAME_OBJECT_RADIUS_MM, fingertips_base_mm, grasp_pose,
                                  grasp_z_for, gripper_rz_deg)
+from robot.floor_overlay import camera_matrix
 from robot.scene_cloud import cloud_in_base, patch_z_under, write_ply, write_pts
 
 DEFAULT_DIR = Path(__file__).resolve().parent.parent / "experiments"
@@ -64,6 +70,10 @@ VERDICT_KEYS = {"y": "success", "n": "fail", "x": "skipped", "r": "recovery"}
 # How many tries at one object before the run suggests taking it out by hand. A refused sequence
 # counts too: it is the case most likely to repeat identically for ever.
 RECOVERY_AFTER = 3
+
+# The grasp drawn on NNN_<class>_<rank>_grasping.png: a cross where the tool went, and the fingers.
+GRASP_CROSS_BGR = (0, 0, 255)
+GRASP_FINGERS_BGR = (255, 0, 255)
 
 # The end effector at the grasp: approach plane, and orientation as a robtarget quaternion and
 # RobotStudio's Euler ZYX (pick_sequence.grasp_pose).
@@ -94,7 +104,9 @@ PICK_FIELDS = ["experiment", "rank", "class", "conf", "x_mm", "y_mm", "grasp_z_m
                "bbox_w_px", "bbox_h_px", "bbox_length_mm", "bbox_width_mm",
                "finger1_x_mm", "finger1_y_mm", "finger2_x_mm", "finger2_y_mm",
                # appended for the table setup
-               *TCP_FIELDS, "gt_object"]
+               *TCP_FIELDS, "gt_object",
+               # where the grasp was on the detector's picture, and that picture's file
+               "grasp_u_px", "grasp_v_px", "grasp_image"]
 
 
 @dataclass(frozen=True)
@@ -244,6 +256,8 @@ class ExperimentLog:
         # The frame the current cycle's grasps are measured against, kept so pick() can read the
         # depth under the tool without the caller having to carry it.
         self._frame: tuple | None = None
+        self._annotated = None                      # the detector's picture of the current cycle
+        self._pending_picture: str | None = None    # saved by save_grasp_pictures, for pick()
         for path, fields in (("picks.csv", PICK_FIELDS), ("targets.csv", TARGET_FIELDS)):
             with open(self.dir / path, "w", newline="", encoding="utf-8") as handle:
                 csv.writer(handle).writerow(fields)
@@ -322,6 +336,7 @@ class ExperimentLog:
                          TARGET_FIELDS)
 
         self._frame = (snapshot.metres, snapshot.intrinsics, T_base_cam)
+        self._annotated = snapshot.annotated
         self._cycles.append({"cycle": cycle, "frame_index": snapshot.frame_index,
                              "timeline_index": getattr(snapshot, "timeline_index",
                                                        snapshot.frame_index),
@@ -392,6 +407,75 @@ class ExperimentLog:
             print(f"WARNING: no depth under the end effector for this grasp: {failure}")
             return None
 
+    def _to_pixel(self, x_mm: float, y_mm: float, z_mm: float) -> tuple[float, float] | None:
+        """A point in base mm on the current cycle's picture, in pixels, or None.
+
+        Inverse of what perception does: base -> camera with R^T (p - t), then the camera's own
+        lens model, as floor_overlay.lay_on_floor projects the floor. None without a frame or
+        behind the camera; never fatal, as _depth_under.
+        """
+        if self._frame is None or self._frame[1] is None:
+            return None
+        _, intrinsics, T_base_cam = self._frame
+        try:
+            T = np.asarray(T_base_cam, dtype=np.float64)
+            cam = (np.array([x_mm, y_mm, z_mm]) / 1000.0 - T[:3, 3]) @ T[:3, :3]
+            if cam[2] <= 1e-6:
+                return None
+            K, dist = camera_matrix(intrinsics)
+            projected, _ = cv2.projectPoints(cam.reshape(1, 3), np.zeros(3), np.zeros(3), K, dist)
+            u, v = projected.reshape(2)
+            return float(u), float(v)
+        except Exception as failure:                # noqa: BLE001 - only two columns of the row
+            print(f"WARNING: the grasp could not be placed on the picture: {failure}")
+            return None
+
+    def save_grasp_pictures(self, rank: int, target) -> str:
+        """The two pictures of the grasp about to be recorded, written now.
+
+        Called right after the pick has run and before the operator is asked for a verdict, so the
+        grasp overlay is on disk to look at while deciding. The number is the one the next
+        picks.csv row gets (its grasp_index), and pick() then records this name instead of writing
+        the pictures a second time. Returns the plain picture's name, or "" without a picture.
+        """
+        self._pending_picture = self._save_pictures(self._grasps + 1, rank, target)
+        return self._pending_picture
+
+    def _save_pictures(self, number: int, rank: int, target) -> str:
+        """Both pictures of grasp `number`: the grasp point and fingertips put on the picture."""
+        x, y, _ = target.xyz_base_mm
+        grasp_z = grasp_z_for(target)
+        grasp_px = self._to_pixel(x, y, grasp_z)
+        tips = fingertips_base_mm(x, y, gripper_rz_deg(target.base_axis_deg))
+        tips_px = None
+        if tips is not None:
+            tips_px = [self._to_pixel(tx, ty, grasp_z) for tx, ty in tips]
+            tips_px = None if None in tips_px else tips_px
+        return self._grasp_pictures(number, rank, target, grasp_px, tips_px)
+
+    def _grasp_pictures(self, number: int, rank: int, target, grasp_px, tips_px) -> str:
+        """The detector's picture this grasp was aimed from, as NNN_<class>_<rank>.png, and the
+        same with the grasp drawn on it as NNN_<class>_<rank>_grasping.png. Returns the first
+        name, or "" when the cycle has no picture."""
+        if self._annotated is None:
+            return ""
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(target.name))
+        stem = f"{number:03d}_{safe}_{rank}"
+        self._write_picture(self.dir / f"{stem}.png", self._annotated)
+        drawn = np.array(self._annotated, copy=True)
+        if tips_px is not None:
+            ends = [(int(round(u)), int(round(v))) for u, v in tips_px]
+            cv2.line(drawn, ends[0], ends[1], GRASP_FINGERS_BGR, 2, cv2.LINE_AA)
+            for end in ends:
+                cv2.circle(drawn, end, 6, GRASP_FINGERS_BGR, -1, cv2.LINE_AA)
+        if grasp_px is not None:
+            centre = (int(round(grasp_px[0])), int(round(grasp_px[1])))
+            cv2.drawMarker(drawn, centre, GRASP_CROSS_BGR, cv2.MARKER_CROSS, 24, 2, cv2.LINE_AA)
+            cv2.putText(drawn, f"grasp {number}", (centre[0] + 10, centre[1] - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, GRASP_CROSS_BGR, 1, cv2.LINE_AA)
+        self._write_picture(self.dir / f"{stem}_grasping.png", drawn)
+        return f"{stem}.png"
+
     def pick(self, rank: int, target, ran: bool, verdict: str, *, cycle: int = 1,
              attempts_before: int = 0, started_at=None) -> None:
         """One row of picks.csv. `verdict` is success, fail, skipped, recovery, not run or aborted.
@@ -411,6 +495,13 @@ class ExperimentLog:
                                                               _round(tips[0][1], 1),
                                                               _round(tips[1][0], 1),
                                                               _round(tips[1][1], 1)]
+        grasp_px = self._to_pixel(x, y, grasp_z_for(target))
+        # Saved already, before the verdict, by save_grasp_pictures; otherwise (an aborted grasp,
+        # or a caller that never saved early) now, so every row has its picture.
+        picture = self._pending_picture
+        if picture is None:
+            picture = self._save_pictures(self._grasps, rank, target)
+        self._pending_picture = None
         stamp = (started_at or datetime.now().astimezone()).isoformat(timespec="milliseconds")
         row = [self.name, rank, target.name, _round(target.conf, 3), _round(x, 1), _round(y, 1),
                _round(grasp_z_for(target), 1), _round(rz, 1),
@@ -421,7 +512,7 @@ class ExperimentLog:
             _round(target.orientation_deg, 1), _round(target.base_axis_deg, 1),
             int(x1 - x0), int(y1 - y0),
             _round(getattr(target, "bbox_length_mm", None), 1),
-            _round(getattr(target, "bbox_width_mm", None), 1)] + finger_cells +             _tcp(target) + [self._object(rank)]
+            _round(getattr(target, "bbox_width_mm", None), 1)] + finger_cells +             _tcp(target) + [self._object(rank)] +             [_round(grasp_px and grasp_px[0], 1), _round(grasp_px and grasp_px[1], 1), picture]
         self._append("picks.csv", row, PICK_FIELDS)
 
     def finish(self, completed: int) -> None:

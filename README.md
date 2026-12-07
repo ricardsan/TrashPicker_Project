@@ -299,6 +299,8 @@ floor, which is somewhere the tool can actually be driven.
 | `tcp_q1`, `tcp_q2`, `tcp_q3`, `tcp_q4` | **the end effector's orientation**, as the robtarget quaternion RAPID gets | `OrientZYX(rz_deg, 0, 0) * pHome.rot`, pHome being tool-down |
 | `tcp_rz_deg`, `tcp_ry_deg`, `tcp_rx_deg` | the same orientation as RobotStudio's Euler ZYX angles | from the quaternion. The two fingers look the same turned by 180°, so `tcp_rz_deg` can read 180° from `rz_deg` |
 | `gt_object` | which object the grasp matched in the ground truth, e.g. `brown glass bottle` | the `object` column of the `--ground-truth` file. Empty without it |
+| `grasp_u_px`, `grasp_v_px` | **where the grasp was on the detector's picture**, in pixels | the commanded grasp point (`x_mm`, `y_mm`, `grasp_z_mm`) taken back through the calibration and the camera's lens model. Next to `det_u_px`, `det_v_px` it shows how far the tool went from the centroid in the image. Empty when the frame had no camera model |
+| `grasp_image` | **the picture this grasp was aimed from** | `NNN_<class>_<rank>.png` in the run's folder, NNN the grasp's number in the run and rank the `#N` the detector drew. Both are written right after the pick, before the verdict is asked, so you can look at them while deciding. `NNN_<class>_<rank>_grasping.png` beside it has the grasp drawn on: a red cross at `grasp_u_px`, `grasp_v_px` and the two fingertips in magenta |
 
 `targets.csv` holds the same geometry for **every** object the detector found in each cycle, grasped
 or not, with the same column meanings plus `image_axis_deg` (the long axis in the picture),

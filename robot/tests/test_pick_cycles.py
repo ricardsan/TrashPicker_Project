@@ -517,3 +517,30 @@ def test_keep_stream_drains_frames_while_a_prompt_waits_for_a_person():
     finally:
         monkey.undo()
     assert source.position == 2, "nothing drained while the prompt was waiting"
+
+
+# =============================================================================
+# the grasp pictures are there before the verdict
+# =============================================================================
+def test_the_grasp_pictures_are_saved_before_the_verdict_is_asked(rapid, camera_run, monkeypatch,
+                                                                  tmp_path):
+    """The operator judges the grasp with its overlay on screen, so the picture has to exist when
+    the prompt appears, not only once the row is written."""
+    seen = []
+
+    def verdict(keys, **_):
+        folder = next((tmp_path / "exp").iterdir())
+        seen.append(sorted(path.name for path in folder.glob("*_grasping.png")))
+        return "y"
+
+    monkeypatch.setattr(cli, "ask_verdict", verdict)
+    presses = [None, "n", None, "n", None, "s"]
+    assert camera_run(presses, rapid=rapid,
+                      extra=["--no-station", "--experiments-dir", str(tmp_path / "exp")]) == 0
+    assert len(seen) == 2
+    assert len(seen[0]) == 1 and seen[0][0].startswith("001_")
+    assert len(seen[1]) == 2 and seen[1][1].startswith("002_")
+    folder = next((tmp_path / "exp").iterdir())
+    with open(folder / "picks.csv", newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [row["grasp_image"] for row in rows] == [name.replace("_grasping", "") for name in seen[1]]

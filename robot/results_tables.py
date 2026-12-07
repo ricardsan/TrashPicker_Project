@@ -123,7 +123,9 @@ def grasp_rows(runs: list[dict]) -> list[dict]:
                 "gt_x_mm": pick.get("gt_x_mm", ""), "gt_y_mm": pick.get("gt_y_mm", ""),
                 "gt_axis_deg": pick.get("gt_axis_deg", ""),
                 "err_xy_mm": pick.get("err_xy_mm", ""), "err_axis_deg": pick.get("err_axis_deg", ""),
-                "verdict": pick.get("verdict", ""), "experiment": run["name"]})
+                "verdict": pick.get("verdict", ""),
+                "grasp_u_px": pick.get("grasp_u_px", ""), "grasp_v_px": pick.get("grasp_v_px", ""),
+                "grasp_image": pick.get("grasp_image", ""), "experiment": run["name"]})
     return rows
 
 

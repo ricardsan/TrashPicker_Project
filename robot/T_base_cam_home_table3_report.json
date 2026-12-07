@@ -1,0 +1,199 @@
+{
+  "written": "2026-12-05T01:01:22",
+  "saved": true,
+  "output": "robot/T_base_cam_home_table3.npy",
+  "problems": [],
+  "board": "home50",
+  "expected_d01_d02_mm": [
+    154.8,
+    103.2
+  ],
+  "options": {
+    "camera_at": [
+      234.0,
+      -50.0,
+      626.0
+    ],
+    "board_yaw": 0.0,
+    "board_points": null,
+    "frames": 30,
+    "rosbag": null,
+    "force": false
+  },
+  "n_runs": 4,
+  "n_points": 12,
+  "T_base_cam": [
+    [
+      -0.023764,
+      -0.997182,
+      0.07115,
+      0.232122
+    ],
+    [
+      -0.999709,
+      0.023417,
+      -0.00571,
+      -0.032485
+    ],
+    [
+      0.004028,
+      -0.071265,
+      -0.997449,
+      0.625885
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "camera": {
+    "x_mm": 232.1,
+    "y_mm": -32.5,
+    "z_mm": 625.9,
+    "tilt_from_down_deg": 4.09,
+    "heading_deg": -4.6,
+    "euler_zyx_deg": [
+      -91.36,
+      -0.23,
+      -175.91
+    ],
+    "minus_camera_at_mm": [
+      -1.9,
+      17.5,
+      -0.1
+    ]
+  },
+  "residual_mm": {
+    "n": 12,
+    "mean": 1.88,
+    "median": 1.69,
+    "rms": 2.23,
+    "p95": 3.43,
+    "max": 3.43
+  },
+  "reprojection_px": {
+    "n": 12,
+    "mean": 0.6,
+    "median": 0.55,
+    "rms": 0.7,
+    "p95": 1.17,
+    "max": 1.32
+  },
+  "error_axis_mean_mm": {
+    "x": -0.0,
+    "y": 0.0,
+    "z": 0.0
+  },
+  "runs": [
+    {
+      "run": 1,
+      "board_frames": 30,
+      "board_reprojection_px": {
+        "n": 30,
+        "mean": 0.2,
+        "median": 0.2,
+        "rms": 0.2,
+        "p95": 0.21,
+        "max": 0.23
+      },
+      "pose_spread_mm": 0.58,
+      "pose_spread_deg": 0.245,
+      "tcp_d01_mm": 154.0,
+      "tcp_d02_mm": 102.0,
+      "d01_error_mm": -0.8,
+      "d02_error_mm": -1.2,
+      "board_yaw_deg": 89.8,
+      "residual_mm": {
+        "n": 3,
+        "mean": 2.19,
+        "median": 3.01,
+        "rms": 2.64,
+        "p95": 3.39,
+        "max": 3.43
+      }
+    },
+    {
+      "run": 2,
+      "board_frames": 30,
+      "board_reprojection_px": {
+        "n": 30,
+        "mean": 0.22,
+        "median": 0.22,
+        "rms": 0.22,
+        "p95": 0.24,
+        "max": 0.24
+      },
+      "pose_spread_mm": 0.45,
+      "pose_spread_deg": 0.2,
+      "tcp_d01_mm": 155.0,
+      "tcp_d02_mm": 103.0,
+      "d01_error_mm": 0.2,
+      "d02_error_mm": -0.2,
+      "board_yaw_deg": 90.01,
+      "residual_mm": {
+        "n": 3,
+        "mean": 1.57,
+        "median": 0.8,
+        "rms": 2.05,
+        "p95": 3.17,
+        "max": 3.43
+      }
+    },
+    {
+      "run": 3,
+      "board_frames": 30,
+      "board_reprojection_px": {
+        "n": 30,
+        "mean": 0.14,
+        "median": 0.14,
+        "rms": 0.14,
+        "p95": 0.15,
+        "max": 0.16
+      },
+      "pose_spread_mm": 0.44,
+      "pose_spread_deg": 0.172,
+      "tcp_d01_mm": 155.0,
+      "tcp_d02_mm": 103.0,
+      "d01_error_mm": 0.2,
+      "d02_error_mm": -0.2,
+      "board_yaw_deg": 89.92,
+      "residual_mm": {
+        "n": 3,
+        "mean": 1.99,
+        "median": 1.51,
+        "rms": 2.24,
+        "p95": 3.22,
+        "max": 3.41
+      }
+    },
+    {
+      "run": 4,
+      "board_frames": 30,
+      "board_reprojection_px": {
+        "n": 30,
+        "mean": 0.17,
+        "median": 0.17,
+        "rms": 0.17,
+        "p95": 0.19,
+        "max": 0.19
+      },
+      "pose_spread_mm": 0.65,
+      "pose_spread_deg": 0.19,
+      "tcp_d01_mm": 155.0,
+      "tcp_d02_mm": 103.0,
+      "d01_error_mm": 0.2,
+      "d02_error_mm": -0.2,
+      "board_yaw_deg": 89.78,
+      "residual_mm": {
+        "n": 3,
+        "mean": 1.76,
+        "median": 1.86,
+        "rms": 1.94,
+        "p95": 2.64,
+        "max": 2.72
+      }
+    }
+  ]
+}

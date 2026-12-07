@@ -86,7 +86,10 @@ def test_an_experiment_writes_the_snapshot_targets_picks_and_cloud(tmp_path):
 
     files = {path.name for path in log.dir.iterdir()}
     assert files == {"meta.json", "snapshot.png", "targets.csv", "picks.csv",
-                     "scene_cloud.ply", "scene_cloud.pts", "cycles"}
+                     "scene_cloud.ply", "scene_cloud.pts", "cycles",
+                     # per pick: the detector's picture, and the same with the grasp drawn on it
+                     "001_metal_1.png", "001_metal_1_grasping.png",
+                     "002_glass_2.png", "002_glass_2_grasping.png"}
     # Cycle 1's own copies live under cycles/, and the root ones are that same first frame.
     assert {path.name for path in (log.dir / "cycles" / "001").iterdir()} == \
         {"snapshot.png", "scene_cloud.ply"}
@@ -765,3 +768,56 @@ def test_the_ground_truth_is_read_again_each_cycle_and_names_the_object(tmp_path
     assert [row["gt_object"] for row in rows] == ["tin", "tin"]
     assert [float(row["err_xy_mm"]) for row in rows] == [0.0, 30.0]
     assert rows[0]["tcp_q3"] != "" and rows[0]["approach_z_mm"] != ""
+
+
+# =============================================================================
+# the grasp on the picture
+# =============================================================================
+def test_the_grasp_is_placed_on_the_picture_and_saved_per_pick(tmp_path):
+    """grasp_u_px, grasp_v_px are the commanded grasp point projected back through the calibration;
+    each pick saves the detector's picture and a copy with the grasp drawn on it."""
+    intr = Intrinsics()
+    metal = make_target(cls=1, base=(20.0, -10.0, 300.0), base_axis_deg=30.0)
+    shot = snapshot([metal])
+    shot = dataclasses.replace(shot, annotated=np.full((480, 640, 3), 128, np.uint8), intrinsics=intr)
+    log = ex.ExperimentLog("s1_rep1", {"source": "camera"}, root=tmp_path / "exp")
+    log.snapshot(shot, np.eye(4), cloud=False)          # camera frame = base frame
+    log.pick(1, metal, True, "success")
+    (row,) = read(log.dir / "picks.csv")
+    z = grasp_z_for(metal)
+    assert float(row["grasp_u_px"]) == pytest.approx(intr.fx * 20.0 / z + intr.ppx, abs=0.1)
+    assert float(row["grasp_v_px"]) == pytest.approx(intr.fy * -10.0 / z + intr.ppy, abs=0.1)
+    assert row["grasp_image"] == "001_metal_1.png"
+    import cv2
+    plain = cv2.imread(str(log.dir / "001_metal_1.png"))
+    drawn = cv2.imread(str(log.dir / "001_metal_1_grasping.png"))
+    assert plain is not None and drawn is not None
+    assert (plain == 128).all() and not (drawn == plain).all()
+
+
+def test_without_a_camera_model_the_grasp_pixel_is_empty(tmp_path):
+    metal = make_target(cls=1, base=(400, 100, 50))
+    log = ex.ExperimentLog("x", {"source": "camera"}, root=tmp_path / "exp")
+    log.snapshot(snapshot([metal], with_frame=False), np.eye(4))
+    log.pick(1, metal, True, "success")
+    (row,) = read(log.dir / "picks.csv")
+    assert row["grasp_u_px"] == "" and row["grasp_v_px"] == ""
+    assert row["grasp_image"] == "001_metal_1.png"
+
+
+def test_pictures_saved_before_the_verdict_are_not_written_again_by_the_row(tmp_path, monkeypatch):
+    metal = make_target(cls=1, base=(400, 100, 50))
+    log = ex.ExperimentLog("x", {"source": "camera"}, root=tmp_path / "exp")
+    log.snapshot(snapshot([metal], with_frame=False), np.eye(4))
+    assert log.save_grasp_pictures(1, metal) == "001_metal_1.png"
+    assert (log.dir / "001_metal_1.png").exists() and (log.dir / "001_metal_1_grasping.png").exists()
+    written = []
+    monkeypatch.setattr(ex.ExperimentLog, "_write_picture",
+                        staticmethod(lambda path, image: written.append(path)))
+    log.pick(1, metal, True, "fail")
+    assert written == []                                  # the row reuses the early pictures
+    log.save_grasp_pictures(1, metal)
+    log.pick(1, metal, True, "success")
+    rows = read(log.dir / "picks.csv")
+    assert [row["grasp_image"] for row in rows] == ["001_metal_1.png", "002_metal_1.png"]
+    assert [row["grasp_index"] for row in rows] == ["1", "2"]

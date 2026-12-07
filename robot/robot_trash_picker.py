@@ -330,6 +330,14 @@ def judge_and_log(session: Session, cycle: int, rank: int, target, ran: bool,
     x, y, _ = target.xyz_base_mm
     attempts_before = streak.attempts_before(x, y)
     suggest = streak.suggest_recovery(x, y)
+    # The grasp pictures go to disk now, before the prompt, so the overlay can be looked at while
+    # deciding. Only pictures: a failure here is a warning, never the verdict or the row.
+    try:
+        picture = session.log.save_grasp_pictures(rank, target)
+        if picture:
+            print(f"  grasp picture: {session.log.dir / picture}")
+    except Exception as failure:                # noqa: BLE001 - only pictures
+        print(f"WARNING: the grasp pictures were not saved before the verdict: {failure}")
     if ran:
         verdict = ask_verdict(session.keys, suggest_recovery=suggest, tries=attempts_before + 1)
     else:

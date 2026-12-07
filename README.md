@@ -1,352 +1,170 @@
 # TrashPicker
 
-Kolaboratīvais robots, kas šķiro atkritumus pēc materiāla. Intel RealSense
-dziļuma kamera skatās uz darba zonu no augšas. Instanču segmentācijas modelis atrod katru objektu
-un tā klasi (**stikls, metāls, papīrs, plastmasa**). Robots paceļ objektus pa vienam un nomet katru
-savas klases konteinerā.
-
-| Daļa | Kas tiek izmantots |
-| --- | --- |
-| Robots | ABB GoFa (CRB 15000) ar OnRobot RG6 satvērēju, programmēts RAPID valodā |
-| Kamera | Intel RealSense D435i (krāsa + izlīdzināts dziļums), tiešraidē vai no ierakstītiem `.db3` klipiem |
-| Detekcija | YOLOv8-seg un YOLO26-seg (Ultralytics), salīdzināti ar Mask R-CNN un RF-DETR |
-| Simulācija | ABB RobotStudio stacija ar C# papildinājumu, kas rāda kameras kadru un punktu mākoni |
-
-> **Statuss:** pētniecības kods, kas vēl tiek aktīvi izstrādāts. Nometšanas vietas un satveršanas
-> dziļums vēl ir pagaidu vērtības (sk. [Ierobežojumi](#ierobežojumi)). Pirms darba ar īsto robotu
-> pārbaudiet visu RobotStudio.
-
----
-
-## Kā notiek pacelšana
-
-```
-RealSense kadrs ──► segmentācijas modelis ──► katra objekta maska
-                                                  │
-                 centroīds, garā ass, augšējās virsmas z (no dziļuma)
-                                                  │
-                  T_base_cam (kalibrācija) ──► pozīcija robota bāzes koordinātās
-                                                  │
-         sokets (ports 5002) ──► RAPID kontrolierī: virs objekta, lejā, aizver,
-                                  augšā, uz klases nometšanas vietu, atver, mājās
-```
-
-1. `robot/robot_trash_picker.py` rāda tiešraidi. Kad aina gatava, nospiediet **n**.
-2. No katras maskas iegūst centroīdu, orientāciju (maskas pirmo galveno asi) un augstumu no
-   dziļuma attēla (`robot/perception.py`).
-3. Kalibrācija `T_base_cam` pārnes punktu no kameras koordinātām uz robota bāzes koordinātām.
-4. Mērķus sakārto, sākot ar kamerai tuvāko, un pa TCP soketu nosūta RAPID modulim
-   `robot/rapid/ArtCamera.modx` (`robot/art_camera_client.py`).
-5. Ar kameru katrs satvēriens notiek no jauna kadra: pēc **n** robots paceļ kamerai tuvāko objektu,
-   tad tiešraide atgriežas, un nekas nekustas līdz nākamajam **n**. **s**, **q** vai ESC beidz darbu.
-   No ieraksta (`--rosbag`) robots iet cauri viena kadra sarakstam: **c** turpina, **s** aptur.
-
-To pašu kadru nosūta arī uz RobotStudio:
-- anotēto attēlu uzklāj uz grīdas;
-- dziļumu pārvērš krāsainā punktu mākonī robota bāzes koordinātās.
-
-Tā var pārbaudīt, vai TCP dodas uz pareizo vietu (`robot/station_feed.py`).
-
----
-
-## Repozitorija struktūra
-
-| Ceļš | Saturs |
-| --- | --- |
-| `camera/` | RealSense uztveršana un ierakstīšana, segmentācija ar jebkuru apmācīto modeli, ChArUco dēļi, kameras → robota kalibrācija |
-| `robot/` | pacelšanas programma, uztvere, kustību secība, eksperimentu žurnāls, kalibrācijas faili |
-| `robot/rapid/` | `ArtCamera.modx` (RAPID puse), RobotStudio stacija `Project6.rspag` un papildinājums `TrashPickerStation` |
-| `other_models/` | Mask R-CNN un RF-DETR apmācība ar tiem pašiem datiem un iestatījumiem kā YOLO ([README](other_models/README.md)) |
-| `yolo_train_configs/` | Ultralytics apmācības konfigurācijas (no nulles, fine-tune, TACO pretrain → fine-tune) |
-| `datasets/dataset_seg/` | projekta segmentācijas datu kopa (4 klases); `datasets/TACO` ir git submodulis |
-| `runs/` | apmācītie svari, apmācības līknes, detekciju CSV pa kadriem un video, kas izmantoti darbā |
-| `rosbags/` | trīs ierakstītas testa ainas (`clutter_med`, `clutter_high2`, `stacked`) |
-| `plots_for_text/` | attēli darba tekstam |
-
----
-
-## Uzstādīšana
-
-Vajag Python 3.10+ uz Windows. RealSense un RobotStudio daļas praksē darbojas tikai uz Windows.
+Robota roka, kas savāc atkritumus no grīdas. RealSense kamera skatās uz ainu no augšas, YOLO
+segmentācijas modelis atrod objektus (**stikls, metāls, papīrs, plastmasa**), un ABB GoFa ar RG6
+satvērēju tos paceļ pa vienam un nomet katru savas klases konteinerā.
 
 ```powershell
-git clone --recurse-submodules https://github.com/ricardsan/TrashPicker_Project.git
-cd TrashPicker_Project
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements-model.txt     # apmācība un detekcija
-pip install -r requirements-robot.txt     # robota programma (fiksētas versijas)
-```
+# īstais robots
+python robot/robot_trash_picker.py --host 192.168.125.1 --calibration robot/T_base_cam_home_table3.npy --conf 0.7
 
-`.db3` klipi mapē `rosbags/` ir librealsense paša ieraksta formātā. To atskaņošanai vajag
-`pyrealsense2 >= 2.56`. ROS instalācija nav vajadzīga.
-
-### RobotStudio
-
-1. Atveriet `robot/rapid/Project6.rspag`. Robota bāzei jābūt pasaules koordinātu sākumpunktā.
-2. Ielādējiet `robot/rapid/ArtCamera.modx` virtuālajā kontrolierī un palaidiet. Tas klausās portā
-   5002.
-3. Ieteicams, bet nav obligāti: uzstādiet stacijas papildinājumu. Tas stacijā rāda kameras kadru
-   un punktu mākoni (ports 5003).
-   - Instrukcija: [STATION_SETUP.md](robot/rapid/TrashPickerStation/STATION_SETUP.md).
-   - Gatava pakotne ir pievienota, tāpēc .NET SDK vajag tikai tad, ja to pārbūvē.
-
----
-
-## Palaišana
-
-```powershell
-# Tikai soketa un RAPID loģika, bez kameras un modeļa (robots tomēr kustas)
+# bez robota, kameras un modeļa: tikai sokets un RAPID loģika (robots tomēr kustas)
 python robot/robot_trash_picker.py --mock
 
-# Ierakstīts klips, izmantojot detekcijas tā pēdējā kadrā
-python robot/robot_trash_picker.py --rosbag 20261016_231841_clutter_med.db3 --calibration robot/calibration_rosbag_demo.txt
-
-# Tiešraides kamera ar kalibrāciju (pacelšanai nospiediet 'n')
-python robot/robot_trash_picker.py --calibration robot/T_base_cam_home.npy --conf 0.7
-
-# Īstais kontrolieris
-python robot/robot_trash_picker.py --host 192.168.125.1 --calibration <jūsu kalibrācija>
+# ierakstīts klips kameras vietā
+python robot/robot_trash_picker.py --rosbag 20261016_231841_clutter_med.db3
 ```
 
-Noderīgas opcijas:
-- `--model`: kuru modeli lietot;
-- `--conf`: detekcijas slieksnis;
-- `--one-at-a-time`, `--no-station`, `--hide-cloud`, `--hide-rgb`.
-
-Pilns saraksts: `--help`.
-
-Segmentācija atsevišķi, bez robota:
-
-```powershell
-python camera/live_test.py                                   # tikai krāsu attēls
-python camera/segmentation_realsense.py                      # maskas tiešraidē
-python camera/segmentation_realsense.py --rosbag 20261016_233733_stacked.db3 --objects --show-axis --save-video
-```
+Ar kameru darbs pirms **katra** satvēriena detektē no jauna: tas rāda tiešraidi, jūs nospiežat `n`,
+tas nomēra šo kadru, un roka paceļ kamerai tuvāko objektu. Tad tiešraide atgriežas, un nekas
+nekustas, līdz atkal nospiežat `n`. `s`, `q` vai ESC tiešraidē beidz darbu. Pēc katra satvēriena
+programma jautā, kas notika: `y` izdevās, `n` neizdevās, `x` nevar pateikt, `r` atjaunošana
+(sk. zemāk).
 
 ---
 
-## Kameras → robota kalibrācija
+# Ko ieraksta darbs
 
-`T_base_cam` (kameras koordinātas → robota bāzes koordinātas) iegūst no ChArUco dēļa, kas guļ
-plakaniski uz grīdas. Kodā un RAPID grīda ir z = 0.
-
-**Ar robotu (laboratorijā):**
-1. Kamera redz dēli.
-2. Robota TCP pieskaras trim iekšējiem stūriem P0, P1, P2, un nolasījumus ievada programmā.
-3. Kabsch saskaņošana dod dēļa pozīciju bāzes koordinātās, un
-   `T_base_cam = T_base_board · inv(T_cam_board)`.
-
-Var apvienot vairākus mēģinājumus, starp tiem pārvietojot dēli.
-
-```powershell
-python camera/calibrate_T_base_cam.py --board a2 --output robot/T_base_cam.npy
-```
-
-**Bez robota (mājās):**
-1. Krusts uz grīdas aizstāj robota bāzi.
-2. Dēļa stūrus nomēra ar mērlenti no krusta.
-3. Tos saskaņo ar dēļa precīzo formu no īsa ieraksta.
-4. Pārbaudei RobotStudio robotu sūta uz tiem pašiem trim punktiem un skatās, vai tas tos sasniedz.
-
-```powershell
-python robot/board_demo_calibration.py --rosbag rosbags/<dēlis>.db3 --board home50 `
-    --points 482,-0.5 630,-0.5 482,-110 --camera-at 548,340,828 --output robot/calibration_home_board.txt
-python robot/touch_points.py --points 482,-0.5 630,-0.5 482,-110
-```
-
-Dēļu iestatījumi (`a2`, `home40`, `home50`) ir failā `camera/charuco.py`. Kvadrātu izmēri pārbaudīti
-ar lineālu un dziļuma kameru: mājās izdrukātie dēļi ir nedaudz lielāki par nominālu.
-Sīkāk par mēģinājumiem un kļūdu pārbaudēm: [CALIBRATE_T_BASE_CAM_RUNS.md](camera/CALIBRATE_T_BASE_CAM_RUNS.md).
-
----
-
-## Eksperimenti
-
-```powershell
-python robot/ground_truth.py                 # veidnes experiments/ground_truth/s1_rep1.csv ... s6_rep3.csv
-python robot/robot_trash_picker.py --calibration robot/T_base_cam_home_table3.npy --conf 0.7 --experiment s2_rep1 --ground-truth experiments/ground_truth/s2_rep1.csv
-python robot/results_tables.py               # eksperimentu plāna tabulas -> experiments/tables/
-python robot/experiment_summary.py
-```
-
-Katrs darbs ieraksta mapi `experiments/<datums>_<laiks>_<nosaukums>/` (ja nav `--no-log`):
-- `meta.json`: modelis, slieksnis, kalibrācija, katrs detekcijas cikls;
-- `snapshot.png` un `cycles/<NNN>/`: kadrs, no kura robots strādāja katrā ciklā;
-- `targets.csv` un `picks.csv`: katra detekcija, tās pozīcija bāzes koordinātās, satvēriena poza,
-  pirkstu vietas un operatora vērtējums pēc katra satvēriena (**y** / **n** / **x** / **r**);
-- aina kā punktu mākonis (`.ply` un `.pts`).
-
-**r** (recovery) nozīmē, ka objektu izņēma ar roku; pēc trim mēģinājumiem vienā vietā programma to
-iesaka. Ar `--ground-truth` CSV (izmērītās objektu pozīcijas, kolonna `object` nosauc priekšmetu)
-pievieno pozīcijas un leņķa kļūdas; failu nolasa katrā ciklā no jauna. `results_tables.py` veido
-eksperimentu plāna tabulas: e_d, e_o, veiksmīgie / neveiksmīgie satvērieni un manuālās atjaunošanas
-pa objektiem un scenārijiem. Kolonnu nozīme angliski: [What a run records](#what-a-run-records).
-
----
-
-## Detektoru apmācība
-
-- **YOLO:** `yolo train cfg=yolo_train_configs/26-original-finetune-augment-seg.yaml`.
-  - Pārējās konfigurācijas aptver YOLOv8 un TACO pretrain → fine-tune variantus.
-  - Rezultāti ir mapē `runs/segment/`.
-- **Mask R-CNN un RF-DETR:** sk. [other_models/README.md](other_models/README.md). Tie izmanto
-  tos pašus hiperparametrus un raksta tādas pašas mapes, tāpēc visus modeļus var tieši salīdzināt.
-- **Modeļu salīdzināšana ar identisku ievadi:** `camera/segmentation_realsense.py --rosbag ...`
-  atskaņo trīs ierakstītās ainas. CSV pa kadriem un video ir mapē `runs/camera/`.
-
----
-
-## Testi
-
-```powershell
-python -m pytest -q -m "not slow" robot/tests camera/tests
-```
-
-Testi izmanto viltotu RAPID serveri un viltotu stacijas papildinājumu, tāpēc tiem nevajag ne robotu,
-ne kameru, ne RobotStudio. Lēnajiem testiem vajag arī noklusējuma modeli un klipus, kas izpakoti mapē
-`rosbags/export/`.
-
----
-
-## Ierobežojumi
-
-- **Nomešanas vietas** (`DROP_LOCATIONS_MM` failā `robot/pick_sequence.py`) ir pagaidu vērtības.
-  Iestatiet tās savai darba šūnai.
-- **Satveršanas dziļums:** satvērējs dodas uz objekta augšējo virsmu, ko nosaka no dziļuma.
-  Aizsardzības pārbaudes neļauj tam iet zem grīdas. Cik dziļi zem virsmas satvert, vēl nav
-  noregulēts.
-- **Darba zona:** pirms kustības nav sasniedzamības pārbaudes. Novietojiet objektus tur, kur roka
-  var nolaisties, pilnībā neizstiepjoties. Kontrolieris atteiks kustību, kas pārsniedz tā robežas.
-- **Mājas kalibrācija** balstās uz mērījumiem ar mērlenti, tāpēc kļūda ir dažu milimetru robežās.
-  Pirms paļauties uz pacelšanu, kalibrējiet ar īsto robotu.
-- **Nezināmi objekti:** detektors zina tikai četrus materiālus. Jebko citu tas vai nu ignorē, vai
-  klasificē nepareizi.
-
----
-
-# What a run records
-
-Every run writes a folder under `experiments/`, whether you asked for one or not, so a crash never
-loses what you have already done. `--experiment NAME` only changes the folder's name;
-`--no-log` turns the whole thing off (and then no verdict is asked for either).
+Katrs darbs ieraksta mapi zem `experiments/`, vai jūs to prasījāt vai nē, tāpēc avārija nekad
+nepazaudē jau padarīto. `--experiment NOSAUKUMS` maina tikai mapes nosaukumu; `--no-log` izslēdz
+visu (un tad arī vērtējums netiek prasīts).
 
 ```
-experiments/20261204_143022_NAME/
-    picks.csv          ONE ROW PER GRASP ATTEMPT  <- the file you want for analysis
-    targets.csv        every object the detector found, whether or not it was grasped
-    meta.json          what produced the run: model, confidence, calibration, camera, host
-    snapshot.png       the scene the run started with
-    scene_cloud.ply    that scene as a 3D point cloud (open it in CloudCompare or MeshLab)
-    scene_cloud.pts    the same cloud in the text format RobotStudio imports
-    cycles/001/ ...    each detection cycle's own picture and cloud
+experiments/20261204_143022_NOSAUKUMS/
+    picks.csv                    VIENA RINDA UZ SATVĒRIENA MĒĢINĀJUMU  <- fails analīzei
+    targets.csv                  katrs objekts, ko detektors atrada, satverts vai nē
+    meta.json                    kas radīja darbu: modelis, slieksnis, kalibrācija, kamera, hosts
+    snapshot.png                 aina, ar kuru darbs sākās
+    scene_cloud.ply              tā pati aina kā 3D punktu mākonis (CloudCompare vai MeshLab)
+    scene_cloud.pts              tas pats mākonis teksta formātā, ko importē RobotStudio
+    cycles/001/ ...              katra detekcijas cikla attēls un mākonis
+    001_metal_1.png              kadrs, no kura tika mērķēts 1. satvēriens
+    001_metal_1_grasping.png     tas pats kadrs ar uzzīmētu satvērienu
 ```
 
-`picks.csv` and `targets.csv` are appended one row at a time and closed again, so if the program
-dies the rows already written are intact. `meta.json` only gets `"complete": true` when the run
-finishes properly — **if that key is missing, the run was interrupted.**
+`picks.csv` un `targets.csv` tiek papildināti pa vienai rindai un katru reizi aizvērti, tāpēc, ja
+programma nobrūk, jau ierakstītās rindas paliek veselas. `meta.json` saņem `"complete": true` tikai
+tad, kad darbs beidzas pareizi — **ja šīs atslēgas nav, darbs tika pārtraukts.**
 
-## Reading the numbers
+## Kā lasīt skaitļus
 
-**One row per grasp *attempt*.** Three tries at the same object are three rows, with
-`attempts_before` 0, 1 and 2. Rows are not per object and not per cycle.
+**Viena rinda uz satvēriena *mēģinājumu*.** Trīs mēģinājumi pie viena objekta ir trīs rindas ar
+`attempts_before` 0, 1 un 2. Rindas nav pa objektiem un nav pa cikliem.
 
-**The frame of reference.** All positions are in millimetres in the robot's own base frame:
+**Atskaites sistēma.** Visas pozīcijas ir milimetros robota bāzes koordinātās:
 
-- `x` runs away from the robot, `y` to its left seen from above, `z` straight up
-- `z = 0` is the floor the objects lie on
-- angles are degrees anticlockwise seen from above, `0` along base `+x`
+- `x` iet prom no robota, `y` pa kreisi no tā, skatoties no augšas, `z` taisni uz augšu
+- `z = 0` ir grīda (galds), uz kuras guļ objekti
+- leņķi ir grādos pretēji pulksteņrādītājam, skatoties no augšas, `0` pa bāzes `+x`
 
-**`det_*` is what the camera perceived; `x_mm`/`y_mm`/`grasp_z_mm`/`rz_deg` is what the robot was
-told.** They are the same numbers today, because the grasp is sent straight to the perceived
-centroid. They are kept apart because they are different things: the day the grasp planner stops
-being a pass-through, the two will differ and the file will show it. `det_z_mm` versus
-`grasp_z_mm` is that same comparison for height, and is already worth looking at.
+**`det_*` ir tas, ko uztvēra kamera; `x_mm`/`y_mm`/`grasp_z_mm`/`rz_deg` ir tas, ko pateica
+robotam.** Šodien tie ir vienādi skaitļi, jo satvēriens tiek sūtīts tieši uz uztverto centroīdu.
+Tie tiek glabāti atsevišķi, jo tās ir dažādas lietas: tajā dienā, kad satvēriena plānotājs vairs
+nebūs tikai caurlaide, tie atšķirsies, un fails to parādīs. `det_z_mm` pret `grasp_z_mm` ir tas
+pats salīdzinājums augstumam, un to jau tagad ir vērts apskatīt.
 
-**An empty cell means "not measured", never zero.** A `0.0` in a height column would read as the
-floor, which is somewhere the tool can actually be driven.
+**Tukša šūna nozīmē "nav izmērīts", nekad nulli.** `0.0` augstuma kolonnā nozīmētu grīdu, uz kuru
+rīku tiešām var aizvest.
 
-## `picks.csv`, column by column
+## `picks.csv` pa kolonnām
 
-| column | what it is | how it is worked out |
+| kolonna | kas tā ir | kā to iegūst |
 |---|---|---|
-| `experiment` | which run this row belongs to | the folder's name |
-| `rank` | the object's place in that cycle's list, nearest the camera first | always `1` on the camera, since only the nearest is grasped |
-| `class` | what the model called it: `glass`, `metal`, `paper`, `plastic` | the model's class name |
-| `conf` | how sure the model was, 0 to 1 | straight from the model |
-| `x_mm`, `y_mm` | **where the gripper was sent**, on the floor | the object's centroid: the mean of its mask's pixels, its depth taken as the median of the valid depths in a 9 × 9 pixel window on the mask, then through the camera's lens model and the calibration into the base frame |
-| `grasp_z_mm` | **the height the tool was driven down to** | currently the perceived top surface of the object, unchanged — a placeholder, see "Measure these first". The grasp is refused outright if this falls outside 10 mm to 400 mm above the floor |
-| `rz_deg` | **how far the gripper was twisted**, −90 to 90 | the object's long axis + 90°, wrapped so the fingers close *across* the object by the smaller of the two possible turns |
-| `sequence_ran` | `1` if every move and both gripper commands answered, `0` if the robot was never sent | `0` means it was refused before moving — usually the height guard above |
-| `verdict` | **what you judged**: `success`, `fail`, `skipped`, `recovery`, `not run`, `aborted` | your keypress. `recovery` is "it would not come, I lifted it off by hand". The last two are written for you: `not run` when the sequence was refused before the robot moved, `aborted` when an error cut the grasp short and ended the run — the arm had already moved and may still have been holding the object |
-| `duration_s` | seconds from the frame being taken to your verdict | wall clock, including however long you took to answer |
-| `gt_x_mm`, `gt_y_mm`, `gt_axis_deg` | where the object really was, if you measured it | from `--ground-truth`, matched to the nearest unused object of the same class within 60 mm. Empty without it |
-| `err_xy_mm` | **how far off the detection was** | straight-line distance from `x_mm`, `y_mm` to that matched object |
-| `err_axis_deg` | how far off the angle was, 0 to 90 | smallest angle between the two axes, which have no direction |
-| `cycle` | which detection cycle this grasp came from | 1, 2, 3 … on the camera; always `1` on a clip |
-| `grasp_index` | which attempt of the whole run this is | 1, 2, 3 … counting every attempt |
-| `attempts_before` | **how many times the robot had already tried this spot** | counted by position, not by object identity: an attempt within 40 mm of the last unsuccessful one is treated as the same object. A success or a recovery resets it (the object has gone); a `skipped` leaves it alone (nobody knows what happened). So a new object that lands within 40 mm of one the robot kept missing inherits the count — read it as "tries at this spot" |
-| `grasp_started` | when the grasp began, as a date and time with a timezone | taken just before the first move, so it lines up with an external video |
-| `det_u_px`, `det_v_px` | where the object was in the picture | the mean of its mask's pixels, in pixels |
-| `det_x_mm`, `det_y_mm` | that same centroid on the floor | as `x_mm`, `y_mm` above |
-| `det_z_mm` | **the height the depth camera actually measured under the tool** | the median height of every valid depth pixel landing inside a 7 × 7 mm square around `x_mm`, `y_mm`, read one pixel at a time. About a dozen readings at this rig. **Empty means no depth landed there** |
-| `det_orientation_deg` | which way the object lay *in the picture*, 0 to 180 | the long axis of its mask in the image. Useful for debugging; `det_axis_base_deg` is the one that matters |
-| `det_axis_base_deg` | **which way the object lay on the floor**, 0 to 180 | up to 400 of its mask's pixels followed down onto the horizontal plane through the object's own height, then their long axis. Arbitrary for a round object, which has no long axis |
-| `bbox_w_px`, `bbox_h_px` | the model's own box, in pixels | straight from the model, upright in the image |
-| `bbox_length_mm`, `bbox_width_mm` | **how long and wide the object is on the floor** | the span of those same projected pixels along its axis and across it. A tall object reads **wider than its footprint really is**, because it is measured on a plane through its middle rather than at its base |
-| `finger1_x_mm`, `finger1_y_mm`, `finger2_x_mm`, `finger2_y_mm` | **where the two fingertips were** | `x_mm`, `y_mm` stepped out by the gripper's half-opening along the closing line. These are the same two dots drawn on the picture sent to RobotStudio. Empty when the object had no axis, so the gripper was not turned |
-| `approach_z_mm` | the plane the arm travels in above the object | home's z; the tool goes down from it to `grasp_z_mm` |
-| `tcp_q1`, `tcp_q2`, `tcp_q3`, `tcp_q4` | **the end effector's orientation**, as the robtarget quaternion RAPID gets | `OrientZYX(rz_deg, 0, 0) * pHome.rot`, pHome being tool-down |
-| `tcp_rz_deg`, `tcp_ry_deg`, `tcp_rx_deg` | the same orientation as RobotStudio's Euler ZYX angles | from the quaternion. The two fingers look the same turned by 180°, so `tcp_rz_deg` can read 180° from `rz_deg` |
-| `gt_object` | which object the grasp matched in the ground truth, e.g. `brown glass bottle` | the `object` column of the `--ground-truth` file. Empty without it |
-| `grasp_u_px`, `grasp_v_px` | **where the grasp was on the detector's picture**, in pixels | the commanded grasp point (`x_mm`, `y_mm`, `grasp_z_mm`) taken back through the calibration and the camera's lens model. Next to `det_u_px`, `det_v_px` it shows how far the tool went from the centroid in the image. Empty when the frame had no camera model |
-| `grasp_image` | **the picture this grasp was aimed from** | `NNN_<class>_<rank>.png` in the run's folder, NNN the grasp's number in the run and rank the `#N` the detector drew. Both are written right after the pick, before the verdict is asked, so you can look at them while deciding. `NNN_<class>_<rank>_grasping.png` beside it has the grasp drawn on: a red cross at `grasp_u_px`, `grasp_v_px` and the two fingertips in magenta |
+| `experiment` | kuram darbam rinda pieder | mapes nosaukums |
+| `rank` | objekta vieta tā cikla sarakstā, kamerai tuvākais pirmais | ar kameru vienmēr `1`, jo tiek satverts tikai tuvākais; tas pats `#N`, ko detektors uzzīmē attēlā |
+| `class` | kā modelis to nosauca: `glass`, `metal`, `paper`, `plastic` | modeļa klases nosaukums |
+| `conf` | cik pārliecināts bija modelis, no 0 līdz 1 | tieši no modeļa |
+| `x_mm`, `y_mm` | **kur tika nosūtīts satvērējs**, uz grīdas | objekta centroīds: maskas pikseļu vidējais, tā dziļums kā derīgo dziļumu mediāna 9 × 9 pikseļu logā uz maskas, tad caur kameras lēcas modeli un kalibrāciju uz bāzes koordinātām |
+| `grasp_z_mm` | **augstums, līdz kuram rīks tika nolaists** | pagaidām objekta uztvertā augšējā virsma bez izmaiņām — pagaidu vērtība, sk. "Vispirms izmēriet". Satvēriens tiek atteikts, ja tas ir ārpus 1 mm līdz 400 mm virs grīdas |
+| `rz_deg` | **cik tika pagriezts satvērējs**, no −90 līdz 90 | objekta garā ass + 90°, apgriezta tā, lai pirksti aizveras *šķērsām* objektam ar mazāko no diviem iespējamiem pagriezieniem |
+| `sequence_ran` | `1`, ja atbildēja katra kustība un abas satvērēja komandas, `0`, ja robotam nekas netika sūtīts | `0` nozīmē, ka tas tika atteikts pirms kustības — parasti augstuma pārbaudes dēļ |
+| `verdict` | **ko jūs nospriedāt**: `success`, `fail`, `skipped`, `recovery`, `not run`, `aborted` | jūsu taustiņš. `recovery` ir "tas nenāca, es to noņēmu ar roku". Pēdējos divus ieraksta programma: `not run`, ja secība tika atteikta pirms robota kustības, `aborted`, ja kļūda pārtrauca satvērienu un beidza darbu — roka jau bija kustējusies un, iespējams, vēl turēja objektu |
+| `duration_s` | sekundes no kadra uzņemšanas līdz jūsu vērtējumam | sienas pulkstenis, ieskaitot to, cik ilgi jūs domājāt |
+| `gt_x_mm`, `gt_y_mm`, `gt_axis_deg` | kur objekts patiesībā bija, ja jūs to nomērījāt | no `--ground-truth`, piesaistīts tuvākajam neizmantotajam tās pašas klases objektam 60 mm robežās. Bez tā tukšs |
+| `err_xy_mm` | **cik tālu kļūdījās detekcija** | taisnas līnijas attālums no `x_mm`, `y_mm` līdz piesaistītajam objektam |
+| `err_axis_deg` | cik tālu kļūdījās leņķis, no 0 līdz 90 | mazākais leņķis starp abām asīm, kurām nav virziena |
+| `cycle` | no kura detekcijas cikla nāca satvēriens | ar kameru 1, 2, 3 …; klipam vienmēr `1` |
+| `grasp_index` | kurš šī darba mēģinājums tas ir | 1, 2, 3 …, skaitot katru mēģinājumu |
+| `attempts_before` | **cik reizes robots jau bija mēģinājis šajā vietā** | skaita pēc pozīcijas, nevis pēc objekta: mēģinājums 40 mm robežās no pēdējā neveiksmīgā tiek uzskatīts par to pašu objektu. Veiksme vai atjaunošana to nonullē (objekts ir prom); `skipped` to neaiztiek (neviens nezina, kas notika). Tāpēc jauns objekts 40 mm robežās no tāda, kuru robots nespēja paņemt, manto skaitu — lasiet to kā "mēģinājumi šajā vietā" |
+| `grasp_started` | kad satvēriens sākās, datums un laiks ar laika joslu | ņemts tieši pirms pirmās kustības, lai to var saskaņot ar ārēju video |
+| `det_u_px`, `det_v_px` | kur objekts bija attēlā | maskas pikseļu vidējais, pikseļos |
+| `det_x_mm`, `det_y_mm` | tas pats centroīds uz grīdas | kā `x_mm`, `y_mm` augstāk |
+| `det_z_mm` | **augstums, ko dziļuma kamera patiešām izmērīja zem rīka** | katra derīgā dziļuma pikseļa augstuma mediāna 7 × 7 mm kvadrātā ap `x_mm`, `y_mm`, lasot pa vienam pikselim. Šajā iekārtā ap duci nolasījumu. **Tukšs nozīmē, ka tur nekrita neviens dziļuma punkts** |
+| `det_orientation_deg` | kā objekts gulēja *attēlā*, no 0 līdz 180 | maskas garā ass attēlā. Noder atkļūdošanai; nozīmīgais ir `det_axis_base_deg` |
+| `det_axis_base_deg` | **kā objekts gulēja uz grīdas**, no 0 līdz 180 | līdz 400 maskas pikseļiem, projicētiem uz horizontālu plakni objekta paša augstumā, tad to garā ass. Apaļam objektam, kuram nav garās ass, patvaļīga |
+| `bbox_w_px`, `bbox_h_px` | modeļa paša taisnstūris, pikseļos | tieši no modeļa, vertikāls attēlā |
+| `bbox_length_mm`, `bbox_width_mm` | **cik garš un plats ir objekts uz grīdas** | to pašu projicēto pikseļu izplešanās gar asi un šķērsām tai. Augsts objekts izskatās **platāks, nekā ir tā pamats**, jo to mēra plaknē caur tā vidu, nevis pie pamatnes |
+| `finger1_x_mm`, `finger1_y_mm`, `finger2_x_mm`, `finger2_y_mm` | **kur bija abi pirkstu gali** | `x_mm`, `y_mm`, pārvietoti par satvērēja pusatvērumu gar aizvēršanās līniju. Tie paši divi punkti, kas uzzīmēti attēlā, ko sūta uz RobotStudio. Tukši, ja objektam nebija ass un satvērējs netika pagriezts |
+| `approach_z_mm` | plakne, kurā roka pārvietojas virs objekta | mājas pozīcijas z; no tās rīks nolaižas līdz `grasp_z_mm` |
+| `tcp_q1`, `tcp_q2`, `tcp_q3`, `tcp_q4` | **gala efektora orientācija** kā robtarget kvaternions, ko saņem RAPID | `OrientZYX(rz_deg, 0, 0) * pHome.rot`, kur pHome ir rīks uz leju |
+| `tcp_rz_deg`, `tcp_ry_deg`, `tcp_rx_deg` | tā pati orientācija kā RobotStudio Eilera ZYX leņķi | no kvaterniona. Abi pirksti izskatās vienādi, pagriezti par 180°, tāpēc `tcp_rz_deg` var atšķirties no `rz_deg` par 180° |
+| `gt_object` | kuram objektam patiesajās pozīcijās piesaistīts satvēriens, piem. `brown glass bottle` | `--ground-truth` faila kolonna `object`. Bez tā tukšs |
+| `grasp_u_px`, `grasp_v_px` | **kur satvēriens bija detektora attēlā**, pikseļos | komandētais satvēriena punkts (`x_mm`, `y_mm`, `grasp_z_mm`), atpakaļ caur kalibrāciju un kameras lēcas modeli. Blakus `det_u_px`, `det_v_px` tas parāda, cik tālu no centroīda attēlā devās rīks. Tukšs, ja kadram nebija kameras modeļa |
+| `grasp_image` | **attēls, no kura tika mērķēts satvēriens** | `NNN_<klase>_<rank>.png` darba mapē, NNN ir satvēriena numurs darbā un rank ir `#N`, ko uzzīmēja detektors. Abi attēli tiek ierakstīti tūlīt pēc pacelšanas, pirms tiek prasīts vērtējums, lai tos var apskatīt, lemjot. Blakus esošajā `NNN_<klase>_<rank>_grasping.png` satvēriens ir uzzīmēts: sarkans krusts pie `grasp_u_px`, `grasp_v_px` un abi pirkstu gali fuksīnā. Atkārtots mēģinājums saņem jaunu numuru, nekas netiek pārrakstīts |
 
-`targets.csv` holds the same geometry for **every** object the detector found in each cycle, grasped
-or not, with the same column meanings plus `image_axis_deg` (the long axis in the picture),
-`centroid_on_mask` (0 when the centroid of a C-shaped mask lies off the object), `x_cam_mm` and
-`y_cam_mm` (the centroid in the camera frame), `z_cam_m` (how far it was from the camera, in metres,
-which is what the list is sorted by) and `z_source` (whether the height came from the window around
-the centroid, the median over the whole mask, or nowhere).
+`targets.csv` satur to pašu ģeometriju **katram** objektam, ko detektors atrada katrā ciklā, satverts
+vai nē, ar tām pašām kolonnu nozīmēm, plus `image_axis_deg` (garā ass attēlā), `centroid_on_mask`
+(0, ja C formas maskas centroīds atrodas ārpus objekta), `x_cam_mm` un `y_cam_mm` (centroīds kameras
+koordinātās), `z_cam_m` (cik tālu tas bija no kameras, metros; pēc tā sakārto sarakstu) un
+`z_source` (vai augstums nāca no loga ap centroīdu, no mediānas pār visu masku vai nekur).
 
-## Summary tables
+## Patiesās pozīcijas
 
-```bash
-python robot/experiment_summary.py
+```powershell
+python robot/ground_truth.py
+python robot/robot_trash_picker.py --calibration robot/T_base_cam_home_table3.npy --conf 0.7 --experiment s2_rep1 --ground-truth experiments/ground_truth/s2_rep1.csv
 ```
 
-Pools every run in `experiments/` into `per_experiment.csv` and `per_class.csv`, plus two figures.
+`ground_truth.py` izveido veidnes `experiments/ground_truth/s1_rep1.csv` … `s6_rep3.csv` (esošās
+netiek pārrakstītas). Katrā ir kolonnas `object,class,x_mm,y_mm,axis_deg`; ierakstiet katra objekta
+izmērīto pozīciju bāzes koordinātās. Fails tiek nolasīts katrā ciklā no jauna, tāpēc to var
+papildināt darba laikā.
 
-**`success_rate` is `success / (success + fail + recovery)`.** A recovery counts against the rig:
-the robot did not get the object and a person had to take it out. `skipped`, `not run` and
-`aborted` stay out of the sum, because in those nobody judged whether the grasp would have worked.
+## Kopsavilkuma tabulas
 
-## The recovery key
+```powershell
+python robot/experiment_summary.py
+python robot/results_tables.py
+```
 
-Some objects the arm simply cannot get — too flat, too close to a wall, badly detected. Press `r`
-at any verdict prompt: take the object off the floor yourself, and the row is recorded as
-`recovery` rather than as another plain failure, so the two can be told apart afterwards.
+`experiment_summary.py` apvieno visus darbus mapē `experiments/` failos `per_experiment.csv` un
+`per_class.csv`, plus divi attēli.
 
-After three tries in the same spot the prompt reminds you of this. Note that the run always aims at
-the object nearest the camera, so an object it cannot get will be offered again every cycle until
-it is out of the way.
+**`success_rate` ir `success / (success + fail + recovery)`.** Atjaunošana skaitās pret iekārtu:
+robots objektu nepaņēma, un cilvēkam tas bija jāizņem. `skipped`, `not run` un `aborted` summā
+neiekļauj, jo tajos neviens nesprieda, vai satvēriens būtu izdevies.
+
+`results_tables.py` veido eksperimentu plāna tabulas mapē `experiments/tables/`: katra satvēriena
+koordinātas, pozīcijas kļūda e_d (3D attālums starp centroīdu un satvēriena punktu), orientācijas
+kļūda e_o, un veiksmīgie, neveiksmīgie satvērieni un atjaunošanas pa objektiem un scenārijiem
+(`grasps.csv`, `grasp_quality.csv`, `outcomes_by_object.csv`, `outcomes_by_scenario.csv`,
+`results.md`).
+
+## Atjaunošanas taustiņš
+
+Dažus objektus roka vienkārši nespēj paņemt — pārāk plakani, pārāk tuvu sienai, slikti detektēti.
+Nospiediet `r` jebkurā vērtējuma jautājumā: izņemiet objektu pats, un rinda tiek ierakstīta kā
+`recovery`, nevis kā vēl viena parasta neveiksme, lai vēlāk tos var atšķirt.
+
+Pēc trim mēģinājumiem vienā vietā jautājums par to atgādina. Ņemiet vērā, ka darbs vienmēr mērķē uz
+kamerai tuvāko objektu, tāpēc objekts, ko tas nevar paņemt, tiks piedāvāts katrā ciklā, līdz tas
+ir novākts.
 
 ---
 
-# Measure these first
+# Vispirms izmēriet
 
-Three numbers in the code are placeholders, not measurements. They are marked in the source with a
-banner, and they change what the recorded data means:
+Trīs vērtības kodā nosaka, ko nozīmē ierakstītie dati, un tās ir jāpārbauda pret īsto iekārtu.
+Kodā tās ir atzīmētas ar reklāmkarogu:
 
-- **`FINGER_HALF_OPEN_MM` in `robot/pick_sequence.py`** — how far each fingertip sits from the tool
-  centre when the gripper is open. It is currently a stand-in value for the RG6, **not measured**.
-  It is what `finger1_*`/`finger2_*` are written from and what the fingertip dots on the RobotStudio
-  overlay are drawn from, so measure the real tool and change that one constant — everything reads
-  from it. (It replaced two older numbers, 60 mm in the floor overlay and 40 mm in the 3D view,
-  neither of which was ever measured, so fingertip positions from before this change are not data.)
-- **`grasp_z_for` in `robot/pick_sequence.py`** — returns the perceived top surface of the object
-  unchanged, and is flagged in the code as still to be tuned. Compare `grasp_z_mm` against
-  `det_z_mm` in a few rows to see what it is actually doing.
-- **The calibration** — `robot/calibration.txt` is where the camera is relative to the robot.
-  Everything in millimetres above is only as good as that file. `err_xy_mm` with
-  `--ground-truth` is how you check it.
+- **`FINGER_HALF_OPEN_MM` failā `robot/pick_sequence.py`** — cik tālu katrs pirksta gals atrodas no
+  rīka centra, kad satvērējs ir atvērts. Pašlaik 56 mm RG6 satvērējam. No tā tiek rakstīti
+  `finger1_*`/`finger2_*` un zīmēti pirkstu punkti RobotStudio pārklājumā un `_grasping` attēlos,
+  tāpēc, ja īstais rīks atšķiras, mainiet tikai šo vienu konstanti — viss lasa no tās. (Pirkstu
+  pozīcijas no darbiem pirms tās maiņas nav salīdzināmas.)
+- **`grasp_z_for` failā `robot/pick_sequence.py`** — atgriež objekta uztverto augšējo virsmu bez
+  izmaiņām, un kodā ir atzīmēts, ka to vēl jānoregulē. Salīdziniet `grasp_z_mm` ar `det_z_mm` dažās
+  rindās, lai redzētu, ko tas patiesībā dara.
+- **Kalibrācija** — `robot/T_base_cam_home_table3.npy` nosaka, kur kamera ir attiecībā pret robotu.
+  Viss augstāk milimetros ir tikai tik labs, cik šis fails. `err_xy_mm` ar `--ground-truth` ir veids,
+  kā to pārbaudīt.

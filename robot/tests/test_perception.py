@@ -9,8 +9,8 @@ import pytest
 from camera.segmentation_realsense import Detection
 from robot.extrinsics import DEFAULT_CALIBRATION, load_T_base_cam
 from robot.perception import (AXIS_SAMPLE_PIXELS, CENTROID_WINDOW, CENTROID_WINDOW_PX, MASK_MEDIAN,
-                              NO_DEPTH, base_axis_deg, depth_at_centroid, draw_targets,
-                              format_targets, measure_targets, sort_nearest_first)
+                              NO_DEPTH, base_axis_deg, base_footprint, depth_at_centroid,
+                              draw_targets, format_targets, measure_targets, sort_nearest_first)
 from synthetic import (NAMES, FakeDepth, Intrinsics, detection, disc_mask, ellipse_mask, make_target,
                        pinhole_rs, pixel_grid)
 
@@ -475,3 +475,74 @@ def test_the_real_deproject_is_this_pinhole():
     for pixel in ([320.0, 240.0], [10.5, 470.25], [600.75, 30.0]):
         real = rs.rs2_deproject_pixel_to_point(intrinsics, pixel, 1.23)
         assert real == pytest.approx(RS.rs2_deproject_pixel_to_point(INTR, pixel, 1.23), abs=1e-5)
+
+
+# =============================================================================
+# the object's footprint on the floor
+# =============================================================================
+STRAIGHT_DOWN = np.array([[1.0, 0.0, 0.0, 0.0],
+                          [0.0, -1.0, 0.0, 0.0],
+                          [0.0, 0.0, -1.0, 1.0],
+                          [0.0, 0.0, 0.0, 1.0]])
+
+
+def footprint_of(mask, T_base_cam=STRAIGHT_DOWN, z_base_mm=0.0):
+    rows, columns = np.nonzero(mask)
+    return base_footprint(T_base_cam, INTR, RS, rows, columns, z_base_mm)
+
+
+def test_the_footprint_is_the_objects_length_and_width_on_the_floor():
+    """A 4:1 ellipse comes back 4:1, in millimetres: 1 px is 1 m / fx at this height."""
+    mask = ellipse_mask(INTR.width / 2, INTR.height / 2, 0.0, 40, 10, INTR)
+    found = footprint_of(mask)
+    assert found.length_mm / found.width_mm == pytest.approx(4.0, rel=0.1)
+    # 80 px across the long axis, and 1000 mm / 605 px per pixel.
+    assert found.length_mm == pytest.approx(80 * 1000.0 / INTR.fx, rel=0.1)
+
+
+@pytest.mark.parametrize("angle", [0.0, 30.0, 90.0, 135.0])
+def test_the_footprint_is_the_same_size_whichever_way_the_object_lies(angle):
+    """It is measured along the axis it found, so turning the object must not stretch it."""
+    mask = ellipse_mask(INTR.width / 2, INTR.height / 2, angle, 40, 10, INTR)
+    found = footprint_of(mask)
+    assert found.length_mm == pytest.approx(80 * 1000.0 / INTR.fx, rel=0.15)
+    assert found.width_mm == pytest.approx(20 * 1000.0 / INTR.fx, rel=0.3)
+
+
+def test_a_round_mask_has_the_same_length_and_width():
+    found = footprint_of(disc_mask(INTR.width / 2, INTR.height / 2, 20, INTR))
+    assert found.length_mm == pytest.approx(found.width_mm, rel=0.1)
+    assert found.length_mm == pytest.approx(40 * 1000.0 / INTR.fx, rel=0.1)
+
+
+def test_a_one_pixel_mask_has_no_footprint():
+    """The same silence base_axis_deg keeps: one pixel has no direction and no extent to report."""
+    mask = np.zeros((INTR.height, INTR.width), bool)
+    mask[12, 16] = True
+    found = footprint_of(mask)
+    assert (found.axis_deg, found.length_mm, found.width_mm) == (None, None, None)
+    assert found.n_pixels == 1
+
+
+def test_the_footprint_axis_is_the_one_base_axis_deg_reports():
+    """base_axis_deg is a one-line wrapper over this, so they cannot drift apart."""
+    mask = ellipse_mask(INTR.width / 2, INTR.height / 2, 35.0, 40, 10, INTR)
+    rows, columns = np.nonzero(mask)
+    found = base_footprint(STRAIGHT_DOWN, INTR, RS, rows, columns, 0.0)
+    assert found.axis_deg == base_axis_deg(STRAIGHT_DOWN, INTR, RS, rows, columns, 0.0)
+
+
+def test_a_plane_that_cannot_be_reached_has_no_footprint():
+    """A z above the camera: only a calibration that does not match the scene makes one."""
+    found = footprint_of(disc_mask(INTR.width / 2, INTR.height / 2, 20, INTR), z_base_mm=5000.0)
+    assert (found.axis_deg, found.length_mm, found.width_mm) == (None, None, None)
+
+
+def test_a_measured_target_carries_its_footprint():
+    """measure_targets fills the two columns, from the same projection the axis comes from."""
+    mask = ellipse_mask(INTR.width / 2, INTR.height / 2, 0.0, 40, 10, INTR)
+    targets, _ = measure(([detection(mask)]), flat_depth(1.0), STRAIGHT_DOWN)
+    assert len(targets) == 1
+    target = targets[0]
+    assert target.bbox_length_mm > target.bbox_width_mm > 0
+    assert target.bbox_length_mm / target.bbox_width_mm == pytest.approx(4.0, rel=0.15)

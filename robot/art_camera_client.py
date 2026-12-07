@@ -188,20 +188,33 @@ class MockStep:
     note: str
 
 
+# The points that have to fall outside the workspace, written from the limits above rather than
+# spelled out. They used to be literals for a +-650 by +-350 workspace; when ArtCamera.modx widened
+# it, x = 700 and y = 400 quietly became valid moves, so the mock run stopped covering the rejection
+# path at all and instead drove the robot to them. Deriving them means they follow the .modx.
+#
+# NOTE: that widening also means a position sent in METRES (x = 0.52) is now inside the workspace
+# and is accepted. The step below used to catch that mistake and no longer can; nothing else does
+# either, so a unit mix-up reaches the robot as a position near its own base.
+OUTSIDE_X_MAX_MM = X_MAX_MM + 50.0
+OUTSIDE_X_MIN_MM = X_MIN_MM - 50.0
+OUTSIDE_Y_MAX_MM = Y_MAX_MM + 50.0
+
 # yolo_robot_test.py's MOCK_TESTS, checked instead of only printed, with four deliberate changes:
 #
 #   * it starts with GoHome, so the moves that follow start from a known pose;
-#   * valid moves are at Z_TABLE + Z_SAFE = 170 rather than 70, because 70 *is* the table and this
-#     also runs against a real robot;
-#   * the first entry there is described as "Robot moved", but x = 0.52 is below X_MIN, so it is
-#     rejected. It stays because it is what a position sent in metres looks like;
+#   * valid moves are at z = 170, above the table, because this also runs against a real robot;
+#   * the points it expects to be refused are derived from the workspace limits, not literals;
 #   * it also covers the rz field, which that script predates.
 MOCK_STEPS = (
     MockStep("-1,0,0,0", DONE, "go home first"),
-    MockStep("0,0.523362338,0.177566765,-0.000906113", REJECTED, "metres by mistake: x < X_MIN"),
+    MockStep(f"0,{OUTSIDE_X_MIN_MM:.0f},0,170", REJECTED,
+             f"x = {OUTSIDE_X_MIN_MM:.0f} < X_MIN = {X_MIN_MM:.0f}"),
     MockStep("0,400,0,170", DONE, "valid point in the middle of the workspace"),
-    MockStep("1,700,0,170", REJECTED, "x = 700 > X_MAX = 650"),
-    MockStep("2,400,400,170", REJECTED, "y = 400 > Y_MAX = 350"),
+    MockStep(f"1,{OUTSIDE_X_MAX_MM:.0f},0,170", REJECTED,
+             f"x = {OUTSIDE_X_MAX_MM:.0f} > X_MAX = {X_MAX_MM:.0f}"),
+    MockStep(f"2,400,{OUTSIDE_Y_MAX_MM:.0f},170", REJECTED,
+             f"y = {OUTSIDE_Y_MAX_MM:.0f} > Y_MAX = {Y_MAX_MM:.0f}"),
     MockStep("abc,def", PARSE_ERROR, "not numbers"),
     MockStep("1,300", PARSE_ERROR, "too few fields"),
     MockStep("3,300.5,-120.2,172", DONE, "decimals"),

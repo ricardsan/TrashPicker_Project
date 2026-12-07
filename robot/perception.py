@@ -15,6 +15,7 @@ it (see camera/rosbag_frames.py), so every length here is consistent within that
 """
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,6 +64,11 @@ class Target:
     # base_axis_deg. Degrees in [0, 180), 0 along the base's +x, growing anticlockwise seen from above.
     # None for a one-pixel mask, as orientation_deg is.
     base_axis_deg: float | None
+    # The mask's extent on that same plane, along base_axis_deg and across it: see base_footprint
+    # for what they do and do not measure. Trailing defaults, so a Target can still be built from
+    # the fields above alone.
+    bbox_length_mm: float | None = None
+    bbox_width_mm: float | None = None
 
     @property
     def cls(self) -> int:
@@ -100,6 +106,51 @@ def depth_at_centroid(metres: np.ndarray, mask: np.ndarray, u: float, v: float,
     return 0.0, NO_DEPTH
 
 
+@dataclass(frozen=True)
+class Footprint:
+    """A mask's extent on the horizontal plane through its own position, in base millimetres."""
+
+    axis_deg: float | None      # as base_axis_deg: [0, 180), 0 along base +x, anticlockwise
+    length_mm: float | None     # the span of the projected pixels along that axis
+    width_mm: float | None      # the span across it
+    n_pixels: int               # how many mask pixels were followed down; AXIS_SAMPLE_PIXELS caps it
+
+
+def base_footprint(T_base_cam: np.ndarray, intrinsics, rs, rows: np.ndarray, columns: np.ndarray,
+                   z_base_mm: float) -> Footprint:
+    """How long and wide a mask is on the horizontal plane z_base_mm, and which way it lies.
+
+    The angle is base_axis_deg; the two lengths are the peak-to-peak of the same projected pixels
+    along the axis and across it, so they cost nothing beyond what the angle already computed.
+
+    Two honest limits, both worth knowing before using these as object dimensions:
+      - They are the extent of the *sampled* pixels (AXIS_SAMPLE_PIXELS of them), so a long thin
+        object is slightly under-measured, and one stray mask pixel stretches the answer. This is a
+        different quantity from mask_principal_axis's half-length, which is two standard deviations
+        and is for drawing only.
+      - The plane is the one through the object's own centroid height, not its base, so a tall
+        object is measured across its middle and reads wider than its footprint really is -- the
+        same lean floor_overlay.py's header describes.
+    """
+    step = max(1, rows.size // AXIS_SAMPLE_PIXELS)
+    rays = [rs.rs2_deproject_pixel_to_point(intrinsics, [float(column), float(row)], 1.0)
+            for row, column in zip(rows[::step], columns[::step])]
+    points = rays_at_height_mm(T_base_cam, rays, z_base_mm)
+    if points is None:
+        return Footprint(None, None, None, 0)
+    # mask_principal_axis negates its rows, because an image's grow downward. y goes in negated so
+    # that it comes out as y, and the angle runs from +x towards +y, anticlockwise seen from above.
+    axis = mask_principal_axis(-points[:, 1], points[:, 0])
+    if axis is None:
+        return Footprint(None, None, None, points.shape[0])
+    angle = axis[0]
+    cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    dx = points[:, 0] - points[:, 0].mean()
+    dy = points[:, 1] - points[:, 1].mean()
+    along, across = dx * cos + dy * sin, -dx * sin + dy * cos
+    return Footprint(angle, float(np.ptp(along)), float(np.ptp(across)), points.shape[0])
+
+
 def base_axis_deg(T_base_cam: np.ndarray, intrinsics, rs, rows: np.ndarray, columns: np.ndarray,
                   z_base_mm: float) -> float | None:
     """A mask's first principal component, measured on the horizontal plane z_base_mm of the base.
@@ -113,16 +164,7 @@ def base_axis_deg(T_base_cam: np.ndarray, intrinsics, rs, rows: np.ndarray, colu
     This assumes the object lies level. A long axis 20 degrees out of the horizontal reads about 17
     degrees off. None as well for a one-pixel mask, which has no direction.
     """
-    step = max(1, rows.size // AXIS_SAMPLE_PIXELS)
-    rays = [rs.rs2_deproject_pixel_to_point(intrinsics, [float(column), float(row)], 1.0)
-            for row, column in zip(rows[::step], columns[::step])]
-    points = rays_at_height_mm(T_base_cam, rays, z_base_mm)
-    if points is None:
-        return None
-    # mask_principal_axis negates its rows, because an image's grow downward. y goes in negated so
-    # that it comes out as y, and the angle runs from +x towards +y, anticlockwise seen from above.
-    axis = mask_principal_axis(-points[:, 1], points[:, 0])
-    return None if axis is None else axis[0]
+    return base_footprint(T_base_cam, intrinsics, rs, rows, columns, z_base_mm).axis_deg
 
 
 def measure_targets(detections, depth_frame, intrinsics, rs, names,
@@ -162,12 +204,14 @@ def measure_targets(detections, depth_frame, intrinsics, rs, names,
         X, Y, Z = rs.rs2_deproject_pixel_to_point(intrinsics, [u, v], z)
         xyz_cam = (float(X), float(Y), float(Z))
         xyz_base = camera_to_base_mm(T_base_cam, xyz_cam)
+        # One call, not base_axis_deg and then the extents: it is the same projection either way.
+        footprint = base_footprint(T_base_cam, intrinsics, rs, rows, columns, xyz_base[2])
         targets.append(Target(
             detection=detection, name=name, centroid_px=(u, v), orientation_deg=orientation,
             axis_half_px=axis_half, z_cam_m=xyz_cam[2], z_source=source,
             centroid_on_mask=bool(mask[int(round(v)), int(round(u))]),
-            xyz_cam_m=xyz_cam, xyz_base_mm=xyz_base,
-            base_axis_deg=base_axis_deg(T_base_cam, intrinsics, rs, rows, columns, xyz_base[2])))
+            xyz_cam_m=xyz_cam, xyz_base_mm=xyz_base, base_axis_deg=footprint.axis_deg,
+            bbox_length_mm=footprint.length_mm, bbox_width_mm=footprint.width_mm))
     return targets, dropped
 
 

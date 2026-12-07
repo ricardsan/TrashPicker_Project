@@ -23,6 +23,7 @@ from camera.rosbag_frames import (ExportedFrameSource, default_export_dir,  # no
                                   export_bag, is_exported)
 from camera.segmentation_realsense import depth_map_metres  # noqa: E402
 from robot.operator_keys import QUIT_KEYS  # noqa: E402
+from robot.operator_keys import ESC  # noqa: E402,F401 - re-exported for callers building end_keys
 from robot.perception import (Target, draw_targets, measure_targets,  # noqa: E402
                               sort_nearest_first)
 
@@ -43,7 +44,7 @@ SETTLE_S = 1.0
 class Snapshot:
     """The frame the robot will work from."""
 
-    frame_index: int
+    frame_index: int            # the frame's number in the stream it came from: restarts with it
     annotated: np.ndarray
     targets: list[Target]       # nearest the camera first
     dropped: list[str]          # why the other detections are not in the list
@@ -51,6 +52,10 @@ class Snapshot:
     image: np.ndarray | None = None
     metres: np.ndarray | None = None
     intrinsics: object = None
+    # Frames counted across the whole run rather than this stream, so a camera run that stops and
+    # starts the camera once per grasp still numbers its frames in order. The 3D view's timeline
+    # hangs off this: restarting at 0 each cycle would overwrite the earlier cycles.
+    timeline_index: int = 0
 
 
 def resolve_bag(name) -> Path:
@@ -109,16 +114,31 @@ def started(source):
 
 
 def preview_until(source, detector, T_base_cam, keys, *, stop_at: int | None = None,
-                  window: str = WINDOW, view=None, station=None) -> Snapshot | None:
+                  window: str = WINDOW, view=None, station=None, first_index: int = 0,
+                  end_keys=QUIT_KEYS, already_settled: bool = False) -> Snapshot | None:
     """Show inference frame by frame, and return the Snapshot of the frame to work from.
 
     With `stop_at` that is frame number `stop_at`; without it, the frame on screen when 'n' is
-    pressed, once the depth has settled. None means the operator quit. `source` must be running:
-    see started(). `view`, a live_view.LiveView, also gets every frame. `station`, a
+    pressed, once the depth has settled. None means the operator ended the preview. `source` must
+    be running: see started(). `view`, a live_view.LiveView, also gets every frame. `station`, a
     station_feed.StationFeed, gets only the frame 'n' is accepted on -- with or without anything
     pickable in it -- or frame `stop_at`.
+
+    `first_index` is what this stream's first frame is numbered for the view and the station, so a
+    run that restarts the camera between grasps keeps counting up: see Snapshot.timeline_index.
+    The settle gate always counts from this stream's own start, because the bad depth it guards
+    belongs to the start of a stream and a resumed stream is a brand new one.
+
+    `end_keys` are the keys that end the preview with None. The default is 'q' and ESC, which is
+    what a clip run wants; a camera run adds its stop key, so the operator can end the run from the
+    preview rather than having to take one more grasp first.
+
+    `already_settled` turns the gate off, for a preview on a stream that was NOT restarted for it
+    (--keep-stream). The bad depth the gate guards belongs to the start of a stream, so counting
+    from the start of this preview would refuse 'n' for a second of every cycle and tell the
+    operator the depth is unsettled when it has been settled for minutes.
     """
-    settling = settle_frames(source)
+    settling = 0 if already_settled else settle_frames(source)
     # A key pressed while the robot was going home was not pressed at this picture.
     keys.drain()
     index = -1
@@ -136,6 +156,7 @@ def preview_until(source, detector, T_base_cam, keys, *, stop_at: int | None = N
             continue
 
         index += 1
+        timeline = first_index + index
         image, depth_frame, intrinsics = grabbed
         targets, dropped = measure_targets(detector.predict(image), depth_frame, intrinsics,
                                            source.rs, detector.names, T_base_cam)
@@ -143,10 +164,10 @@ def preview_until(source, detector, T_base_cam, keys, *, stop_at: int | None = N
         annotated = draw_targets(image, targets, detector.names)
         cv2.imshow(window, annotated)
         if view is not None:
-            view.frame(index, image, depth_frame, intrinsics, targets, annotated)
+            view.frame(timeline, image, depth_frame, intrinsics, targets, annotated)
 
         key = keys.poll()
-        if key in QUIT_KEYS:
+        if key in end_keys:
             return None
         if stop_at is None:
             if key != "n":
@@ -156,13 +177,14 @@ def preview_until(source, detector, T_base_cam, keys, *, stop_at: int | None = N
                       f"Press 'n' again in a moment.")
                 continue
             if station is not None:
-                station.show(index, image, depth_frame, intrinsics, targets, annotated)
+                station.show(timeline, image, depth_frame, intrinsics, targets, annotated)
             if not targets:
                 print("Nothing pickable in this frame. Press 'n' again when there is.")
                 continue
         elif index != stop_at:
             continue
         elif station is not None:
-            station.show(index, image, depth_frame, intrinsics, targets, annotated)
+            station.show(timeline, image, depth_frame, intrinsics, targets, annotated)
         return Snapshot(index, annotated, targets, dropped, image=image,
-                        metres=depth_map_metres(depth_frame), intrinsics=intrinsics)
+                        metres=depth_map_metres(depth_frame), intrinsics=intrinsics,
+                        timeline_index=timeline)

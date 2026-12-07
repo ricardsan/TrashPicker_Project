@@ -37,8 +37,9 @@ RealSense kadrs ──► segmentācijas modelis ──► katra objekta maska
 3. Kalibrācija `T_base_cam` pārnes punktu no kameras koordinātām uz robota bāzes koordinātām.
 4. Mērķus sakārto, sākot ar kamerai tuvāko, un pa TCP soketu nosūta RAPID modulim
    `robot/rapid/ArtCamera.modx` (`robot/art_camera_client.py`).
-5. Starp pacelšanām: **c** turpina, **s** aptur. Ar `--one-at-a-time` paceļ tikai augšējo objektu,
-   un pēc tam ainu nosaka no jauna.
+5. Ar kameru katrs satvēriens notiek no jauna kadra: pēc **n** robots paceļ kamerai tuvāko objektu,
+   tad tiešraide atgriežas, un nekas nekustas līdz nākamajam **n**. **s**, **q** vai ESC beidz darbu.
+   No ieraksta (`--rosbag`) robots iet cauri viena kadra sarakstam: **c** turpina, **s** aptur.
 
 To pašu kadru nosūta arī uz RobotStudio:
 - anotēto attēlu uzklāj uz grīdas;
@@ -163,19 +164,24 @@ Sīkāk par mēģinājumiem un kļūdu pārbaudēm: [CALIBRATE_T_BASE_CAM_RUNS.m
 ## Eksperimenti
 
 ```powershell
-python robot/robot_trash_picker.py --calibration robot/T_base_cam_home.npy --experiment sep3_a
+python robot/ground_truth.py                 # veidnes experiments/ground_truth/s1_rep1.csv ... s6_rep3.csv
+python robot/robot_trash_picker.py --calibration robot/T_base_cam_home_table3.npy --conf 0.7 --experiment s2_rep1 --ground-truth experiments/ground_truth/s2_rep1.csv
+python robot/results_tables.py               # eksperimentu plāna tabulas -> experiments/tables/
 python robot/experiment_summary.py
 ```
 
-Katrs eksperiments ieraksta mapi `experiments/<datums>_<laiks>_<nosaukums>/`:
-- `meta.json`: modelis, slieksnis, kalibrācija;
-- `snapshot.png`: kadrs, no kura robots strādāja;
-- `targets.csv` un `picks.csv`: katra detekcija, tās pozīcija bāzes koordinātās, satvēriena poza
-  un operatora vērtējums pēc katras pacelšanas (**y** / **n** / **x**);
+Katrs darbs ieraksta mapi `experiments/<datums>_<laiks>_<nosaukums>/` (ja nav `--no-log`):
+- `meta.json`: modelis, slieksnis, kalibrācija, katrs detekcijas cikls;
+- `snapshot.png` un `cycles/<NNN>/`: kadrs, no kura robots strādāja katrā ciklā;
+- `targets.csv` un `picks.csv`: katra detekcija, tās pozīcija bāzes koordinātās, satvēriena poza,
+  pirkstu vietas un operatora vērtējums pēc katra satvēriena (**y** / **n** / **x** / **r**);
 - aina kā punktu mākonis (`.ply` un `.pts`).
 
-Ar `--ground-truth` CSV pievieno pozīcijas un leņķa kļūdas. `experiment_summary.py` apkopo visus
-eksperimentus tabulās pa scenārijiem un pa klasēm, kopā ar statistiku un grafikiem.
+**r** (recovery) nozīmē, ka objektu izņēma ar roku; pēc trim mēģinājumiem vienā vietā programma to
+iesaka. Ar `--ground-truth` CSV (izmērītās objektu pozīcijas, kolonna `object` nosauc priekšmetu)
+pievieno pozīcijas un leņķa kļūdas; failu nolasa katrā ciklā no jauna. `results_tables.py` veido
+eksperimentu plāna tabulas: e_d, e_o, veiksmīgie / neveiksmīgie satvērieni un manuālās atjaunošanas
+pa objektiem un scenārijiem. Kolonnu nozīme angliski: [What a run records](#what-a-run-records).
 
 ---
 
@@ -216,3 +222,129 @@ ne kameru, ne RobotStudio. Lēnajiem testiem vajag arī noklusējuma modeli un k
   Pirms paļauties uz pacelšanu, kalibrējiet ar īsto robotu.
 - **Nezināmi objekti:** detektors zina tikai četrus materiālus. Jebko citu tas vai nu ignorē, vai
   klasificē nepareizi.
+
+---
+
+# What a run records
+
+Every run writes a folder under `experiments/`, whether you asked for one or not, so a crash never
+loses what you have already done. `--experiment NAME` only changes the folder's name;
+`--no-log` turns the whole thing off (and then no verdict is asked for either).
+
+```
+experiments/20261204_143022_NAME/
+    picks.csv          ONE ROW PER GRASP ATTEMPT  <- the file you want for analysis
+    targets.csv        every object the detector found, whether or not it was grasped
+    meta.json          what produced the run: model, confidence, calibration, camera, host
+    snapshot.png       the scene the run started with
+    scene_cloud.ply    that scene as a 3D point cloud (open it in CloudCompare or MeshLab)
+    scene_cloud.pts    the same cloud in the text format RobotStudio imports
+    cycles/001/ ...    each detection cycle's own picture and cloud
+```
+
+`picks.csv` and `targets.csv` are appended one row at a time and closed again, so if the program
+dies the rows already written are intact. `meta.json` only gets `"complete": true` when the run
+finishes properly — **if that key is missing, the run was interrupted.**
+
+## Reading the numbers
+
+**One row per grasp *attempt*.** Three tries at the same object are three rows, with
+`attempts_before` 0, 1 and 2. Rows are not per object and not per cycle.
+
+**The frame of reference.** All positions are in millimetres in the robot's own base frame:
+
+- `x` runs away from the robot, `y` to its left seen from above, `z` straight up
+- `z = 0` is the floor the objects lie on
+- angles are degrees anticlockwise seen from above, `0` along base `+x`
+
+**`det_*` is what the camera perceived; `x_mm`/`y_mm`/`grasp_z_mm`/`rz_deg` is what the robot was
+told.** They are the same numbers today, because the grasp is sent straight to the perceived
+centroid. They are kept apart because they are different things: the day the grasp planner stops
+being a pass-through, the two will differ and the file will show it. `det_z_mm` versus
+`grasp_z_mm` is that same comparison for height, and is already worth looking at.
+
+**An empty cell means "not measured", never zero.** A `0.0` in a height column would read as the
+floor, which is somewhere the tool can actually be driven.
+
+## `picks.csv`, column by column
+
+| column | what it is | how it is worked out |
+|---|---|---|
+| `experiment` | which run this row belongs to | the folder's name |
+| `rank` | the object's place in that cycle's list, nearest the camera first | always `1` on the camera, since only the nearest is grasped |
+| `class` | what the model called it: `glass`, `metal`, `paper`, `plastic` | the model's class name |
+| `conf` | how sure the model was, 0 to 1 | straight from the model |
+| `x_mm`, `y_mm` | **where the gripper was sent**, on the floor | the object's centroid: the mean of its mask's pixels, its depth taken as the median of the valid depths in a 9 × 9 pixel window on the mask, then through the camera's lens model and the calibration into the base frame |
+| `grasp_z_mm` | **the height the tool was driven down to** | currently the perceived top surface of the object, unchanged — a placeholder, see "Measure these first". The grasp is refused outright if this falls outside 10 mm to 400 mm above the floor |
+| `rz_deg` | **how far the gripper was twisted**, −90 to 90 | the object's long axis + 90°, wrapped so the fingers close *across* the object by the smaller of the two possible turns |
+| `sequence_ran` | `1` if every move and both gripper commands answered, `0` if the robot was never sent | `0` means it was refused before moving — usually the height guard above |
+| `verdict` | **what you judged**: `success`, `fail`, `skipped`, `recovery`, `not run`, `aborted` | your keypress. `recovery` is "it would not come, I lifted it off by hand". The last two are written for you: `not run` when the sequence was refused before the robot moved, `aborted` when an error cut the grasp short and ended the run — the arm had already moved and may still have been holding the object |
+| `duration_s` | seconds from the frame being taken to your verdict | wall clock, including however long you took to answer |
+| `gt_x_mm`, `gt_y_mm`, `gt_axis_deg` | where the object really was, if you measured it | from `--ground-truth`, matched to the nearest unused object of the same class within 60 mm. Empty without it |
+| `err_xy_mm` | **how far off the detection was** | straight-line distance from `x_mm`, `y_mm` to that matched object |
+| `err_axis_deg` | how far off the angle was, 0 to 90 | smallest angle between the two axes, which have no direction |
+| `cycle` | which detection cycle this grasp came from | 1, 2, 3 … on the camera; always `1` on a clip |
+| `grasp_index` | which attempt of the whole run this is | 1, 2, 3 … counting every attempt |
+| `attempts_before` | **how many times the robot had already tried this spot** | counted by position, not by object identity: an attempt within 40 mm of the last unsuccessful one is treated as the same object. A success or a recovery resets it (the object has gone); a `skipped` leaves it alone (nobody knows what happened). So a new object that lands within 40 mm of one the robot kept missing inherits the count — read it as "tries at this spot" |
+| `grasp_started` | when the grasp began, as a date and time with a timezone | taken just before the first move, so it lines up with an external video |
+| `det_u_px`, `det_v_px` | where the object was in the picture | the mean of its mask's pixels, in pixels |
+| `det_x_mm`, `det_y_mm` | that same centroid on the floor | as `x_mm`, `y_mm` above |
+| `det_z_mm` | **the height the depth camera actually measured under the tool** | the median height of every valid depth pixel landing inside a 7 × 7 mm square around `x_mm`, `y_mm`, read one pixel at a time. About a dozen readings at this rig. **Empty means no depth landed there** |
+| `det_orientation_deg` | which way the object lay *in the picture*, 0 to 180 | the long axis of its mask in the image. Useful for debugging; `det_axis_base_deg` is the one that matters |
+| `det_axis_base_deg` | **which way the object lay on the floor**, 0 to 180 | up to 400 of its mask's pixels followed down onto the horizontal plane through the object's own height, then their long axis. Arbitrary for a round object, which has no long axis |
+| `bbox_w_px`, `bbox_h_px` | the model's own box, in pixels | straight from the model, upright in the image |
+| `bbox_length_mm`, `bbox_width_mm` | **how long and wide the object is on the floor** | the span of those same projected pixels along its axis and across it. A tall object reads **wider than its footprint really is**, because it is measured on a plane through its middle rather than at its base |
+| `finger1_x_mm`, `finger1_y_mm`, `finger2_x_mm`, `finger2_y_mm` | **where the two fingertips were** | `x_mm`, `y_mm` stepped out by the gripper's half-opening along the closing line. These are the same two dots drawn on the picture sent to RobotStudio. Empty when the object had no axis, so the gripper was not turned |
+| `approach_z_mm` | the plane the arm travels in above the object | home's z; the tool goes down from it to `grasp_z_mm` |
+| `tcp_q1`, `tcp_q2`, `tcp_q3`, `tcp_q4` | **the end effector's orientation**, as the robtarget quaternion RAPID gets | `OrientZYX(rz_deg, 0, 0) * pHome.rot`, pHome being tool-down |
+| `tcp_rz_deg`, `tcp_ry_deg`, `tcp_rx_deg` | the same orientation as RobotStudio's Euler ZYX angles | from the quaternion. The two fingers look the same turned by 180°, so `tcp_rz_deg` can read 180° from `rz_deg` |
+| `gt_object` | which object the grasp matched in the ground truth, e.g. `brown glass bottle` | the `object` column of the `--ground-truth` file. Empty without it |
+
+`targets.csv` holds the same geometry for **every** object the detector found in each cycle, grasped
+or not, with the same column meanings plus `image_axis_deg` (the long axis in the picture),
+`centroid_on_mask` (0 when the centroid of a C-shaped mask lies off the object), `x_cam_mm` and
+`y_cam_mm` (the centroid in the camera frame), `z_cam_m` (how far it was from the camera, in metres,
+which is what the list is sorted by) and `z_source` (whether the height came from the window around
+the centroid, the median over the whole mask, or nowhere).
+
+## Summary tables
+
+```bash
+python robot/experiment_summary.py
+```
+
+Pools every run in `experiments/` into `per_experiment.csv` and `per_class.csv`, plus two figures.
+
+**`success_rate` is `success / (success + fail + recovery)`.** A recovery counts against the rig:
+the robot did not get the object and a person had to take it out. `skipped`, `not run` and
+`aborted` stay out of the sum, because in those nobody judged whether the grasp would have worked.
+
+## The recovery key
+
+Some objects the arm simply cannot get — too flat, too close to a wall, badly detected. Press `r`
+at any verdict prompt: take the object off the floor yourself, and the row is recorded as
+`recovery` rather than as another plain failure, so the two can be told apart afterwards.
+
+After three tries in the same spot the prompt reminds you of this. Note that the run always aims at
+the object nearest the camera, so an object it cannot get will be offered again every cycle until
+it is out of the way.
+
+---
+
+# Measure these first
+
+Three numbers in the code are placeholders, not measurements. They are marked in the source with a
+banner, and they change what the recorded data means:
+
+- **`FINGER_HALF_OPEN_MM` in `robot/pick_sequence.py`** — how far each fingertip sits from the tool
+  centre when the gripper is open. It is currently a stand-in value for the RG6, **not measured**.
+  It is what `finger1_*`/`finger2_*` are written from and what the fingertip dots on the RobotStudio
+  overlay are drawn from, so measure the real tool and change that one constant — everything reads
+  from it. (It replaced two older numbers, 60 mm in the floor overlay and 40 mm in the 3D view,
+  neither of which was ever measured, so fingertip positions from before this change are not data.)
+- **`grasp_z_for` in `robot/pick_sequence.py`** — returns the perceived top surface of the object
+  unchanged, and is flagged in the code as still to be tuned. Compare `grasp_z_mm` against
+  `det_z_mm` in a few rows to see what it is actually doing.
+- **The calibration** — `robot/calibration.txt` is where the camera is relative to the robot.
+  Everything in millimetres above is only as good as that file. `err_xy_mm` with
+  `--ground-truth` is how you check it.

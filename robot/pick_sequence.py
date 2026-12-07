@@ -53,6 +53,22 @@ GRASP_Z_MAX_MM = APPROACH_Z_MM
 # base's +x, anticlockwise seen from above. 0 is along the base's x, read off the RobotStudio station.
 FINGER_CLOSE_AXIS_AT_RZ0_DEG = 0.0
 
+# #################################################################################################
+# >>>>>>>>>>>>>>>>>>>>>>  THE FINGER HALF-SPAN -- MEASURE THIS ON THE RG6  <<<<<<<<<<<<<<<<<<<<<<<<<
+#
+# How far each fingertip sits from the TCP along the closing line, at the opening grip_open leaves.
+# This is what an experiment's picks.csv records as finger1_*/finger2_*, and what the floor picture
+# and the 3D view draw, so it has to be the real gripper and not a length that looks right: it
+# replaced floor_overlay's 60 mm and live_view's 40 mm, neither of which was ever measured.
+FINGER_HALF_OPEN_MM = 80.0      # RG6, fully open. CHECK AGAINST THE REAL TOOL.
+# #################################################################################################
+
+# How close two grasps have to be to count as tries at the same object, for the run's
+# three-failures-in-a-row warning and for picks.csv's attempts_before. The detector re-measures a
+# failed object a few millimetres off, so this is wide enough to follow it and narrow enough not to
+# swallow its neighbour.
+SAME_OBJECT_RADIUS_MM = 40.0
+
 
 # The bins are behind the robot and the objects in front of it. RAPID moves in straight lines
 # (MoveL), and a straight line from in front to behind passes next to the base's z axis, through the
@@ -133,6 +149,20 @@ def grasp_pose(target: Target) -> dict:
     rz = gripper_rz_deg(target.base_axis_deg)
     return {"tcp_x_mm": x, "tcp_y_mm": y, "tcp_z_mm": grasp_z_for(target),
             "approach_z_mm": APPROACH_Z_MM, "rz_deg": rz, **tcp_orientation(rz)}
+
+
+def fingertips_base_mm(x_mm: float, y_mm: float, rz_deg: float | None):
+    """Where the two fingertips are, in base mm, for a grasp commanded at (x, y) with `rz_deg`.
+
+    ((x1, y1), (x2, y2)), or None when there is no rz: a one-pixel mask keeps pHome's orientation,
+    so there is no closing line to put them on. One place, so the picture sent to RobotStudio, the
+    3D view and the log cannot disagree about where the fingers were.
+    """
+    if rz_deg is None:
+        return None
+    angle = math.radians(FINGER_CLOSE_AXIS_AT_RZ0_DEG + rz_deg)
+    dx, dy = math.cos(angle) * FINGER_HALF_OPEN_MM, math.sin(angle) * FINGER_HALF_OPEN_MM
+    return (x_mm - dx, y_mm - dy), (x_mm + dx, y_mm + dy)
 
 
 def grasp_z_for(target: Target) -> float:
@@ -244,18 +274,23 @@ def pick_and_place(robot: ArtCameraClient, target: Target) -> bool:
     return True
 
 
-def run_picks(robot: ArtCameraClient, targets, keys, on_picked=None) -> int:
+def run_picks(robot: ArtCameraClient, targets, keys, on_picked=None, on_target=None) -> int:
     """Work down the list, asking between picks. Returns how many whole sequences ran.
 
     `on_picked(position, target, ran)`, when given, is called after each target with whether its
     whole sequence ran: the experiment log and the live view hang off it. It runs with the robot at
     home and may ask the operator for a key.
+
+    `on_target(position, target)`, when given, is called just before the robot is sent anywhere,
+    which is where a log records when the grasp started.
     """
     completed = 0
     for position, target in enumerate(targets, 1):
         x, y, z = target.xyz_base_mm
         print(f"\n--- Target {position} of {len(targets)}: {target.name}, base "
               f"({x:.1f}, {y:.1f}, {z:.1f}) mm, {target.z_cam_m:.3f} m from the camera")
+        if on_target is not None:
+            on_target(position, target)
         ran = pick_and_place(robot, target)
         completed += ran
         if on_picked is not None:

@@ -5,10 +5,12 @@
 
 Writes to --out:
 
-    per_experiment.csv   one row per run: targets found, ground-truth objects matched (detection
-                         recall), picks attempted, sequences run, verdicts, success rate
-    per_scenario.csv     the same added up per scenario: the rounds NAME_r1, NAME_r2, ... of a
-                         --one-at-a-time run count as one scenario
+    per_experiment.csv   one row per run: objects on the floor (n_targets, the first detection
+                         cycle's), every cycle's detections added up (n_sightings), ground-truth
+                         objects matched over the run (detection recall), picks attempted,
+                         sequences run, verdicts, success rate
+    per_scenario.csv     the same added up per scenario: the rounds NAME_r1, NAME_r2, ... of an
+                         older --one-at-a-time run count as one scenario
     per_class.csv        the same pooled by class, plus position and axis errors where ground truth
                          was given: mean, median, 95th percentile, max
     all_targets.csv      every target of every run in one table (experiment column first): detection
@@ -19,8 +21,11 @@ Writes to --out:
     success_by_class.png
     position_error_by_class.png   (only with ground truth)
 
-Success rate is success / (success + fail): 'skipped' (operator could not tell) and 'not run' (the
-sequence was refused before the gripper closed) are reported, not counted as failures.
+Success rate is success / (success + fail + recovery). A 'recovery' is a grasp the robot could not
+make, where the operator took the object off the floor by hand, so it counts against the rig.
+'skipped' (operator could not tell), 'not run' (the sequence was refused before the gripper closed)
+and 'aborted' (an error cut the grasp short and ended the run) are reported but kept out of the
+rate: in those nobody judged whether the grasp would have worked.
 """
 from __future__ import annotations
 
@@ -62,8 +67,22 @@ def load(root) -> list[dict]:
     return runs
 
 
-def _rate(success: int, fail: int):
-    return round(success / (success + fail), 3) if success + fail else ""
+def first_cycle(targets: list[dict]) -> list[dict]:
+    """The targets of a run's first detection cycle: the objects that were on the floor.
+
+    A camera run detects once per grasp, so targets.csv holds a row set per cycle and the same
+    object appears in several of them. Summing those would make "how many objects were there"
+    grow with the number of grasps, so the count comes from the first cycle -- the scene the run
+    began with. A clip run has one cycle and is unaffected. Rows written before targets.csv gained
+    a `cycle` column are all treated as one cycle.
+    """
+    return [row for row in targets if (row.get("cycle") or "1") == "1"]
+
+
+def _rate(success: int, fail: int, recovery: int = 0):
+    """success / (success + fail + recovery). See the module docstring for why recovery is in."""
+    attempted = success + fail + recovery
+    return round(success / attempted, 3) if attempted else ""
 
 
 def _stats(values: list[float]) -> dict:
@@ -80,17 +99,24 @@ def per_experiment(runs: list[dict]) -> list[dict]:
     for run in runs:
         verdicts = [pick["verdict"] for pick in run["picks"]]
         success, fail = verdicts.count("success"), verdicts.count("fail")
+        recovery = verdicts.count("recovery")
         meta = run["meta"]
         n_gt = meta.get("n_ground_truth", 0) or 0
         rows.append({
             "experiment": run["name"], "source": meta.get("source", ""),
-            "n_targets": len(run["targets"]), "n_ground_truth": n_gt,
+            "n_targets": len(first_cycle(run["targets"])),
+            "n_sightings": len(run["targets"]),     # every cycle's detections added up
+            "n_cycles": meta.get("n_cycles", 1),
+            "n_ground_truth": n_gt,
             "n_matched": meta.get("n_matched", ""),
+            # Over the whole run, not one frame: an object found in any cycle counts as found.
             "detection_recall": round(meta.get("n_matched", 0) / n_gt, 3) if n_gt else "",
             "n_picks": len(run["picks"]),
             "n_ran": sum(int(pick["sequence_ran"]) for pick in run["picks"]),
-            "success": success, "fail": fail, "skipped": verdicts.count("skipped"),
-            "not_run": verdicts.count("not run"), "success_rate": _rate(success, fail)})
+            "success": success, "fail": fail, "recovery": recovery,
+            "skipped": verdicts.count("skipped"), "not_run": verdicts.count("not run"),
+            "aborted": verdicts.count("aborted"),
+            "success_rate": _rate(success, fail, recovery)})
     return rows
 
 
@@ -129,7 +155,7 @@ def per_class(runs: list[dict]) -> tuple[list[dict], dict[str, list[float]]]:
     counts = defaultdict(lambda: defaultdict(int))
     xy_errors, axis_errors = defaultdict(list), defaultdict(list)
     for run in runs:
-        for target in run["targets"]:
+        for target in first_cycle(run["targets"]):      # objects, not sightings: see first_cycle
             counts[target["class"]]["n_targets"] += 1
         for pick in run["picks"]:
             cls = pick["class"]
@@ -145,8 +171,10 @@ def per_class(runs: list[dict]) -> tuple[list[dict], dict[str, list[float]]]:
         xy, axis = _stats(xy_errors[cls]), _stats(axis_errors[cls])
         rows.append({"class": cls, "n_targets": count["n_targets"], "n_picks": count["n_picks"],
                      "success": count["success"], "fail": count["fail"],
+                     "recovery": count["recovery"],
                      "skipped": count["skipped"], "not_run": count["not run"],
-                     "success_rate": _rate(count["success"], count["fail"]),
+                     "aborted": count["aborted"],
+                     "success_rate": _rate(count["success"], count["fail"], count["recovery"]),
                      "n_with_ground_truth": len(xy_errors[cls]),
                      **{f"err_xy_{key}_mm": value for key, value in xy.items()},
                      **{f"err_axis_{key}_deg": value for key, value in axis.items()}})

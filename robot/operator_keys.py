@@ -39,11 +39,15 @@ else:
 
 
 class OperatorKeys:
-    def __init__(self):
+    def __init__(self, on_idle=None):
         # Keys that act at once wherever they are pressed, and are then not seen by the caller:
         # a key the run is not waiting for would otherwise be lost, in wait_for and in drain.
         self.actions: dict[str, object] = {}
         self._acted = False
+        # Called on every turn of wait_for's loop, which is where a run spends its unbounded time:
+        # a prompt waits for a person. A camera left streaming through that has to have its frames
+        # taken by somebody (robot_trash_picker.drain_while_waiting), or librealsense stalls.
+        self.on_idle = on_idle
 
     def on(self, key: str, action) -> None:
         """Call `action()` whenever `key` is pressed, at any prompt, instead of returning it."""
@@ -95,5 +99,7 @@ class OperatorKeys:
             key = self.poll(30)
             if key is not None and key in allowed:
                 return key
+            if self.on_idle is not None:
+                self.on_idle()
             # cv2.waitKey returns at once when no window is open, which would make this a spin.
             time.sleep(0.01)

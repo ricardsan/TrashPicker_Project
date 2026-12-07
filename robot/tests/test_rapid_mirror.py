@@ -134,10 +134,15 @@ def test_there_is_a_drop_location_for_every_class():
 
 
 @pytest.mark.parametrize("location", [
-    (100.0, 0.0, 250.0),        # x below X_MIN
-    (800.0, 0.0, 250.0),        # x above X_MAX
-    (400.0, 500.0, 250.0),      # y above Y_MAX
-    (400.0, 0.0, 10.0),         # below the table
+    # Derived from the limits, not spelled out: as literals these were (100, 0), (800, 0),
+    # (400, 500) and z = 10, all of which the .modx's widened workspace and the table at z = 0
+    # turned into locations check_drop_locations has no reason to refuse.
+    (acc.X_MIN_MM - 50.0, 0.0, 250.0),              # x below X_MIN
+    (acc.X_MAX_MM + 50.0, 0.0, 250.0),              # x above X_MAX
+    (400.0, acc.Y_MAX_MM + 50.0, 250.0),            # y above Y_MAX
+    (400.0, acc.Y_MIN_MM - 50.0, 250.0),            # y below Y_MIN
+    (400.0, 0.0, acc.Z_TABLE_MM - 50.0),            # below the table
+    (400.0, 0.0, APPROACH_Z_MM + 50.0),             # above the approach plane
     (400.0, 0.0, 5000.0),       # the controller would accept this: it does not check z
     (400.0, 0.0, float("nan")),
     (float("nan"), 0.0, 250.0),

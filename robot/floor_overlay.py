@@ -30,7 +30,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from robot.pick_sequence import FINGER_CLOSE_AXIS_AT_RZ0_DEG, gripper_rz_deg
+from robot.pick_sequence import (FINGER_CLOSE_AXIS_AT_RZ0_DEG,  # noqa: F401 - re-exported below
+                                 FINGER_HALF_OPEN_MM, fingertips_base_mm, gripper_rz_deg)
 
 FLOOR_X_MM = (-476.0, 944.0)            # the surface in the station, centred under the camera at
 FLOOR_Y_MM = (-442.0, 328.0)            # X 234, Y -57 (table setup, 2026-12-04; was -40..1380, -390..380)
@@ -40,10 +41,12 @@ UNSEEN_BGR = (60, 60, 60)
 LIVE_DIR = Path(__file__).resolve().parent / "robotstudio" / "live"
 
 CROSS_BGR = (0, 0, 255)
-AXIS_BGR = (255, 255, 0)
+AXIS_BGR = (0, 140, 255)                # orange in BGR: the object's long axis
 FINGERS_BGR = (0, 255, 0)
 AXIS_HALF_MM = 80.0
-FINGERS_HALF_MM = 60.0
+# The fingers are drawn at the gripper's real half-span, not at a length chosen to look right: see
+# FINGER_HALF_OPEN_MM in pick_sequence.py, which the log records the fingertips from as well.
+FINGERS_HALF_MM = FINGER_HALF_OPEN_MM
 
 
 def floor_size_px() -> tuple[int, int]:
@@ -110,9 +113,10 @@ def draw_targets_on_floor(picture: np.ndarray, targets) -> np.ndarray:
         x, y, _ = target.xyz_base_mm
         if target.base_axis_deg is not None:
             _line_through(picture, x, y, target.base_axis_deg, AXIS_HALF_MM, AXIS_BGR, 2)
-            rz = gripper_rz_deg(target.base_axis_deg)
-            ends = _line_through(picture, x, y, FINGER_CLOSE_AXIS_AT_RZ0_DEG + rz, FINGERS_HALF_MM,
-                                 FINGERS_BGR, 4)
+            # The fingertips come from pick_sequence, not from the drawing, so the two dots here
+            # are the same pair the experiment log records.
+            ends = fingertips_base_mm(x, y, gripper_rz_deg(target.base_axis_deg))
+            cv2.line(picture, floor_px(*ends[0]), floor_px(*ends[1]), FINGERS_BGR, 4, cv2.LINE_AA)
             for end in ends:                                # the two fingers
                 cv2.circle(picture, floor_px(*end), 9, FINGERS_BGR, -1, cv2.LINE_AA)
         centre = floor_px(x, y)

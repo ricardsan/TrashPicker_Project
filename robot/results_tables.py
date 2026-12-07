@@ -3,9 +3,11 @@
     python robot/results_tables.py                         # experiments/ -> experiments/tables/
     python robot/results_tables.py --experiments experiments --out experiments/tables
 
-Only runs whose scenario is named sN_repK (robot_trash_picker.py --experiment s2_rep1) count. If a
-round was run twice (the same sN_repK and round number), the later folder counts and the earlier
-one is listed as ignored.
+Only runs whose scenario is named sN_repK (robot_trash_picker.py --experiment s2_rep1) count. A run
+is one folder with a detection cycle per grasp; a repetition restarted into a second folder counts
+both, in time order. Older runs logged one folder per round (NAME_r1, NAME_r2, ... with "round" in
+meta.json): there, if a round was run twice, the later folder counts and the earlier one is listed
+as ignored.
 
 Writes to --out:
 
@@ -20,14 +22,19 @@ Writes to --out:
     outcomes_by_scenario.csv the same per scenario, with the success rate
     results.md               the tables above as Markdown, for the thesis
 
-e_d = sqrt((cx - gx)^2 + (cy - gy)^2 + (d - gz)^2) and e_o = |gamma - theta|, as in the plan. gamma
-is the end effector's yaw (tcp_rz_deg) turned back by the 90 degrees between the jaws' closing
-direction and the object's long axis, and the difference is taken between undirected axes (0..90),
-since the parallel gripper is the same turned by 180 degrees.
+e_d = sqrt((cx - gx)^2 + (cy - gy)^2 + (d - gz)^2) and e_o = |gamma - theta|, as in the plan:
+gx, gy, gz the point the tool was sent to (x_mm, y_mm, grasp_z_mm); cx, cy the detected centroid on
+the floor (det_x_mm, det_y_mm); d the height the depth camera measured under the tool (det_z_mm);
+gamma the gripper's commanded rz turned to the line its fingers close along, plus the 90 degrees
+between that line and the object's long axis; theta the perceived axis (det_axis_base_deg). The
+angle difference is taken between undirected axes (0..90), since two fingers look the same turned by
+180 degrees. Older runs have no det_* columns: there cx, cy, d come from targets.csv.
 
-A manual recovery is three failed grasps in a row of the same object within one repetition
-(protocol step 9). The object is the ground truth's `object` name when the grasp matched one,
-otherwise the detected class.
+Failed grasps are the 'fail' and 'recovery' verdicts: 'r' is pressed on the miss after which the
+object was taken out by hand (protocol step 9), so it is a failed grasp and a manual recovery.
+Older runs had no 'r': there three 'fail's in a row at the same object, within one repetition, count
+as a recovery. The success rate is success / (success + failed). The object is the ground truth's
+`object` name when the grasp matched one, otherwise the detected class.
 """
 from __future__ import annotations
 
@@ -46,6 +53,7 @@ if __package__ in (None, ""):
 from robot.experiment import axis_error_deg
 from robot.experiment_summary import DEFAULT_DIR, load, scenario_of
 from robot.ground_truth import OBJECTS, SCENARIOS
+from robot.pick_sequence import FINGER_CLOSE_AXIS_AT_RZ0_DEG
 
 RUN_NAME = re.compile(r"^(s\d+)_rep(\d+)$")
 JAW_OFFSET_DEG = 90.0
@@ -63,42 +71,53 @@ def _r(value, digits=1):
 
 
 def plan_runs(runs: list[dict]) -> tuple[list[dict], list[str]]:
-    """The sN_repK rounds, one folder per (run, round): the latest wins. Returns (kept, ignored)."""
-    latest: dict[tuple, dict] = {}
+    """The sN_repK runs in scenario, repetition, time order. Returns (kept, ignored): of an older
+    per-round run, a round logged twice keeps its later folder."""
+    kept: dict[tuple, dict] = {}
     ignored = []
     for run in sorted(runs, key=lambda r: r["name"]):
         match = RUN_NAME.match(scenario_of(run))
         if not match:
             continue
+        per_round = "round" in run["meta"]
         run = dict(run, scenario=match.group(1), rep=int(match.group(2)),
-                   round=int(run["meta"].get("round") or 1))
-        key = (run["scenario"], run["rep"], run["round"])
-        if key in latest:
-            ignored.append(latest[key]["name"])
-        latest[key] = run
-    kept = sorted(latest.values(), key=lambda r: (int(r["scenario"][1:]), r["rep"], r["round"]))
-    return kept, ignored
+                   round=int(run["meta"].get("round") or 1), per_round=per_round)
+        key = (run["scenario"], run["rep"], run["round"]) if per_round else (run["name"],)
+        if key in kept:
+            ignored.append(kept[key]["name"])
+        kept[key] = run
+    ordered = sorted(kept.values(), key=lambda r: (int(r["scenario"][1:]), r["rep"], r["name"]))
+    return ordered, ignored
 
 
 def grasp_rows(runs: list[dict]) -> list[dict]:
     rows = []
     for run in runs:
-        targets = {t["rank"]: t for t in run["targets"]}
+        targets = {(t.get("cycle") or "1", t["rank"]): t for t in run["targets"]}
         for pick in run["picks"]:
-            target = targets.get(pick["rank"], {})
+            cycle = pick.get("cycle") or "1"
+            target = targets.get((cycle, pick["rank"]), {})
             gx, gy, gz = (_float(pick.get(k)) for k in ("x_mm", "y_mm", "grasp_z_mm"))
-            cx, cy = _float(target.get("x_mm", pick.get("x_mm"))), _float(target.get("y_mm", pick.get("y_mm")))
-            d = _float(target.get("z_mm"))
-            gamma, theta = _float(pick.get("tcp_rz_deg")), _float(pick.get("axis_deg"))
+            if "det_x_mm" in pick:
+                cx, cy, d = (_float(pick.get(k)) for k in ("det_x_mm", "det_y_mm", "det_z_mm"))
+                theta = _float(pick.get("det_axis_base_deg"))
+            else:                                       # an older run: the detection's own row
+                cx, cy, d = (_float(target.get(k)) for k in ("x_mm", "y_mm", "z_mm"))
+                theta = _float(pick.get("axis_deg"))
+            gamma = _float(pick.get("rz_deg"))
             e_d = (math.sqrt((cx - gx) ** 2 + (cy - gy) ** 2 + (d - gz) ** 2)
                    if None not in (gx, gy, gz, cx, cy, d) else None)
-            e_o = (axis_error_deg(gamma - JAW_OFFSET_DEG, theta)
+            e_o = (axis_error_deg(gamma + FINGER_CLOSE_AXIS_AT_RZ0_DEG + JAW_OFFSET_DEG, theta)
                    if None not in (gamma, theta) else None)
             rows.append({
-                "scenario": run["scenario"], "rep": run["rep"], "round": run["round"],
+                "scenario": run["scenario"], "rep": run["rep"],
+                "round": run["round"] if run["per_round"] else int(cycle),
+                "per_round": run["per_round"],
                 "object": pick.get("gt_object") or pick["class"], "class": pick["class"],
                 "conf": pick.get("conf", ""),
                 "gx_mm": _r(gx), "gy_mm": _r(gy), "gz_mm": _r(gz), "ee_rz_deg": _r(gamma, 2),
+                "finger1_x_mm": pick.get("finger1_x_mm", ""), "finger1_y_mm": pick.get("finger1_y_mm", ""),
+                "finger2_x_mm": pick.get("finger2_x_mm", ""), "finger2_y_mm": pick.get("finger2_y_mm", ""),
                 "cx_mm": _r(cx), "cy_mm": _r(cy), "d_mm": _r(d), "theta_deg": _r(theta),
                 "e_d_mm": _r(e_d, 2), "e_o_deg": _r(e_o, 2),
                 "gt_x_mm": pick.get("gt_x_mm", ""), "gt_y_mm": pick.get("gt_y_mm", ""),
@@ -136,7 +155,7 @@ def quality_rows(grasps: list[dict]) -> list[dict]:
 
 
 def outcome_counts(grasps: list[dict]) -> dict[tuple, dict]:
-    """(scenario, object) -> success, fail, recoveries, skipped."""
+    """(scenario, object) -> success, fail (fail + recovery verdicts), recoveries, skipped."""
     counts = defaultdict(lambda: {"success": 0, "fail": 0, "recoveries": 0, "skipped": 0})
     streaks: dict[tuple, int] = defaultdict(int)
     for row in grasps:                                   # in scenario, rep, round order
@@ -146,10 +165,14 @@ def outcome_counts(grasps: list[dict]) -> dict[tuple, dict]:
         if verdict == "success":
             counts[key]["success"] += 1
             streaks[streak_key] = 0
+        elif verdict == "recovery":
+            counts[key]["fail"] += 1
+            counts[key]["recoveries"] += 1
+            streaks[streak_key] = 0
         elif verdict == "fail":
             counts[key]["fail"] += 1
             streaks[streak_key] += 1
-            if streaks[streak_key] == 3:
+            if row["per_round"] and streaks[streak_key] == 3:     # an older run, with no 'r'
                 counts[key]["recoveries"] += 1
                 streaks[streak_key] = 0
         elif verdict == "skipped":
@@ -209,8 +232,9 @@ def markdown(grasps, quality, by_object, by_scenario, counts, ignored) -> str:
     scenarios = [r["scenario"] for r in by_scenario]
     parts = ["# Experiment results", ""]
     parts += ["## Grasp quality per scenario", "",
-              "e_d and e_o as defined in the plan (grasp vs perceived); err_xy and err_axis are the "
-              "detected position and axis against the measured ground truth. Mean ± std (max).", "",
+              "e_d and e_o as defined in the plan (where the tool was sent vs what was perceived, "
+              "with d the depth measured under the tool); err_xy and err_axis are the detected "
+              "position and axis against the measured ground truth. Mean ± std (max).", "",
               _md([[r["scenario"], r["n_grasps"],
                     f"{_pm(r, 'e_d', 'mm')} ({r['e_d_max_mm']})" if r["e_d_mean_mm"] != "" else "",
                     f"{_pm(r, 'e_o', 'deg')} ({r['e_o_max_deg']})" if r["e_o_mean_deg"] != "" else "",
@@ -221,7 +245,7 @@ def markdown(grasps, quality, by_object, by_scenario, counts, ignored) -> str:
                   ["Scenario", "Grasps", "e_d (mm)", "e_o (°)", "With GT", "err_xy (mm)", "err_axis (°)"]),
               ""]
     parts += ["## Successful grasps / failed grasps / manual recoveries per object", "",
-              "Each cell is success / fail / recoveries; – where the object was not in the scenario.", "",
+              "Each cell is success / fail / recoveries (a recovery is also a failed grasp); – where the object was not in the scenario.", "",
               _md([[r["object"], *[(f"{r[f'{s}_success']} / {r[f'{s}_fail']} / {r[f'{s}_recoveries']}"
                                     if r[f"{s}_success"] != "" else "") for s in scenarios],
                     f"{r['total_success']} / {r['total_fail']} / {r['total_recoveries']}", r["success_rate"]]
@@ -265,7 +289,7 @@ def main(argv=None) -> int:
     counts = outcome_counts(grasps)
     by_object, by_scenario = outcome_rows(counts)
     out.mkdir(parents=True, exist_ok=True)
-    write_csv(out / "grasps.csv", grasps)
+    write_csv(out / "grasps.csv", [{k: v for k, v in g.items() if k != "per_round"} for g in grasps])
     write_csv(out / "grasp_quality.csv", quality)
     write_csv(out / "outcomes_by_object.csv", by_object)
     write_csv(out / "outcomes_by_scenario.csv", by_scenario)

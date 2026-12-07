@@ -21,7 +21,6 @@ from robot.scene_cloud import MAX_RANGE_M
 from synthetic import (FakeDepth, FakeDetector, FakeSource, Intrinsics, ScriptedKeys, detection,
                        disc_mask)
 
-REAL_EXCHANGE = sf.StationFeed._exchange   # conftest swaps it for a recorder; some tests want it
 ADDIN_SOURCE = (Path(__file__).resolve().parents[1] / "rapid" / "TrashPickerStation"
                 / "StationAddin.cs")
 INTR = Intrinsics()
@@ -246,57 +245,11 @@ def test_a_frame_with_no_depth_map_is_a_warning(tmp_path, capsys, station_reques
 # =============================================================================
 # the socket, against a stand-in for the add-in
 # =============================================================================
-class FakeAddin:
-    """Listens like StationAddin.cs. `mode`: 'ok', 'error', 'silent' (never answers), 'close'."""
-
-    def __init__(self, mode="ok"):
-        self.mode, self.requests = mode, []
-        self.server = socket.create_server(("127.0.0.1", 0))
-        self.port = self.server.getsockname()[1]
-        self.release = threading.Event()
-        self.thread = threading.Thread(target=self._serve, daemon=True)
-        self.thread.start()
-
-    def _serve(self):
-        while True:
-            try:
-                conn, _ = self.server.accept()
-            except OSError:
-                return
-            with conn:
-                data = b""
-                while not data.endswith(b"\n"):
-                    chunk = conn.recv(65536)
-                    if not chunk:
-                        break
-                    data += chunk
-                request = json.loads(data)
-                self.requests.append(request)
-                if self.mode == "silent":
-                    self.release.wait(10)
-                elif self.mode == "ok":
-                    conn.sendall(json.dumps({"ok": True, "points": request.get("points")}).encode()
-                                 + b"\n")
-                elif self.mode == "error":
-                    conn.sendall(b'{"ok": false, "error": "no part called BoardOverlay"}\n')
-
-    def close(self):
-        self.release.set()
-        self.server.close()
-
-
+# `addin` is the factory form of conftest's `robotstudio` fixture: these tests start servers in
+# several modes within one test, so they ask for them one at a time.
 @pytest.fixture
-def addin(monkeypatch):
-    monkeypatch.setattr(sf.StationFeed, "_exchange", REAL_EXCHANGE)
-    servers = []
-
-    def start(mode="ok"):
-        servers.append(FakeAddin(mode))
-        return servers[-1]
-
-    yield start
-    for server in servers:
-        server.close()
+def addin(robotstudio):
+    return robotstudio
 
 
 def show_once(feed, index=5):

@@ -5,8 +5,9 @@ import socket
 
 import pytest
 
-from robot.art_camera_client import (MOCK_STEPS, ArtCameraClient, MoveRejected, RobotError,
-                                     format_move, run_mock)
+from robot.art_camera_client import (MOCK_STEPS, X_MAX_MM, X_MIN_MM, Y_MAX_MM, Y_MIN_MM,
+                                     ArtCameraClient, MoveRejected, RobotError, format_move,
+                                     run_mock)
 from robot.mock.fake_rapid import DROP, HANG, FakeRapid, parse_message
 
 
@@ -98,7 +99,15 @@ def test_a_valid_move_reaches_the_controller(client, rapid):
     assert rapid.pose == (400.0, 10.0, 200.0)
 
 
-@pytest.mark.parametrize("x, y", [(100.0, 0.0), (700.0, 0.0), (400.0, 400.0), (400.0, -400.0)])
+@pytest.mark.parametrize("x, y", [
+    # Just outside each limit, derived so these stay outside when ArtCamera.modx moves the
+    # workspace. As literals they were (100, 0), (700, 0), (400, +-400), which the widening to
+    # +-1000 turned into points well inside it.
+    (X_MIN_MM - 50.0, 0.0),
+    (X_MAX_MM + 50.0, 0.0),
+    (400.0, Y_MAX_MM + 50.0),
+    (400.0, Y_MIN_MM - 50.0),
+])
 def test_outside_the_workspace_is_rejected_and_nothing_moves(client, rapid, x, y):
     with pytest.raises(MoveRejected, match="rejected"):
         client.move_to(0, x, y, 200.0)

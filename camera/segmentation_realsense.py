@@ -1095,8 +1095,12 @@ class RealSenseSource:
                 f"on USB 3 reports 3.2, and on 2.1 the colour stream starves.")
 
     def stop(self) -> None:
-        if self.pipeline is not None:
-            self.pipeline.stop()
+        # Cleared before stopping, so stopping twice is harmless: librealsense raises on a pipeline
+        # that is already stopped, and a robot run now starts and stops this once per detection
+        # cycle (robot/robot_trash_picker.py), where an error path could reach here twice.
+        pipeline, self.pipeline = self.pipeline, None
+        if pipeline is not None:
+            pipeline.stop()
 
 
 def run_frames(source, detector, logger: RunLogger | None, window: str, verbose: bool = True,

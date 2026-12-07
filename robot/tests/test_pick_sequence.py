@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import math
+
 import pytest
 
 from robot.art_camera_client import Z_TABLE_MM, ArtCameraClient, RobotError
 from robot.mock.fake_rapid import DROP, FakeRapid
 from robot import pick_sequence
-from robot.pick_sequence import (APPROACH_Z_MM, around_the_base, DROP_LOCATIONS_MM, FINGER_CLOSE_AXIS_AT_RZ0_DEG,
-                                 GRASP_Z_MAX_MM, GRASP_Z_MIN_MM, PickAborted, gripper_rz_deg,
+from robot.pick_sequence import (APPROACH_Z_MM, DROP_LOCATIONS_MM, FINGER_CLOSE_AXIS_AT_RZ0_DEG,
+                                 FINGER_HALF_OPEN_MM, GRASP_Z_MAX_MM, GRASP_Z_MIN_MM, PickAborted,
+                                 around_the_base, fingertips_base_mm, gripper_rz_deg,
                                  pick_and_place, run_picks)
 from synthetic import ScriptedKeys, make_target
 
@@ -20,6 +22,17 @@ def to_the_drop(cls, x, y):
     drop = DROP_LOCATIONS_MM[cls]
     return ([f"{cls},{vx:.1f},{vy:.1f},{vz:.1f}" for vx, vy, vz in around_the_base((x, y), drop[:2], APPROACH_Z_MM)]
             + [f"{cls},{drop[0]:.1f},{drop[1]:.1f},{drop[2]:.1f}"])
+
+
+def drop_message(cls: int) -> str:
+    """The move that takes a class to its bin, read off DROP_LOCATIONS_MM rather than copied.
+
+    Those coordinates are hand-edited against the real bins -- the banner in pick_sequence.py says
+    as much -- so a test that spells them out goes stale the next time a bin is measured, and says
+    the pick sequence is broken when all that changed was a number it is supposed to read.
+    """
+    x, y, z = DROP_LOCATIONS_MM[cls]
+    return f"{cls},{x:.1f},{y:.1f},{z:.1f}"
 
 
 def session(script):
@@ -365,3 +378,49 @@ def test_every_leg_to_a_bin_behind_the_robot_stays_clear_of_the_base(pick, drop)
 def test_the_move_that_got_stuck_now_goes_round():
     assert distance_from_base_axis((302.1, -268.8), (-350.0, 210.0)) < BASE_CLEARANCE_MM
     assert len(around_the_base((302.1, -268.8), (-350.0, 210.0), 400.0)) >= 6
+
+
+# =============================================================================
+# the fingertips
+# =============================================================================
+def test_the_fingertips_straddle_the_grasp_point_across_the_objects_axis():
+    tips = fingertips_base_mm(400.0, 100.0, gripper_rz_deg(0.0))
+    # The object lies along base +x, so the fingers close along +y, one each side of the point.
+    assert tips[0][0] == pytest.approx(400.0) and tips[1][0] == pytest.approx(400.0)
+    assert sorted(tip[1] for tip in tips) == [pytest.approx(100.0 - FINGER_HALF_OPEN_MM),
+                                              pytest.approx(100.0 + FINGER_HALF_OPEN_MM)]
+
+
+def test_the_grasp_point_is_halfway_between_the_fingertips_at_every_angle():
+    for axis in [value / 2.0 for value in range(360)]:
+        tips = fingertips_base_mm(321.5, -77.2, gripper_rz_deg(axis))
+        assert (tips[0][0] + tips[1][0]) / 2 == pytest.approx(321.5)
+        assert (tips[0][1] + tips[1][1]) / 2 == pytest.approx(-77.2)
+        span = math.dist(tips[0], tips[1])
+        assert span == pytest.approx(2 * FINGER_HALF_OPEN_MM)
+
+
+def test_the_fingertips_lie_across_the_objects_long_axis():
+    """The same property gripper_rz_deg has, measured on the points rather than the angle."""
+    for axis in (0.0, 30.0, 90.0, 135.0, 179.0):
+        tips = fingertips_base_mm(400.0, 100.0, gripper_rz_deg(axis))
+        closing = math.degrees(math.atan2(tips[1][1] - tips[0][1], tips[1][0] - tips[0][0]))
+        assert line_distance_deg(closing, axis) == pytest.approx(90.0)
+
+
+def test_no_rz_means_no_fingertips():
+    """A one-pixel mask keeps pHome's orientation, so there is no closing line to put them on."""
+    assert fingertips_base_mm(400.0, 100.0, None) is None
+
+
+def test_the_fingertips_are_the_same_geometry_the_floor_picture_draws():
+    """The log records these and floor_overlay draws them, so they read from one helper and one
+    constant. They were 60 mm in the overlay and 40 mm in the 3D view, and neither was measured."""
+    from robot import floor_overlay, live_view
+
+    assert floor_overlay.FINGERS_HALF_MM == FINGER_HALF_OPEN_MM
+    assert live_view.FINGER_HALF_MM == FINGER_HALF_OPEN_MM
+    target = make_target(base=(400.0, 100.0, 120.0), base_axis_deg=30.0)
+    drawn = live_view.grasp_geometry(target)["fingers"]
+    tips = fingertips_base_mm(400.0, 100.0, gripper_rz_deg(30.0))
+    assert [tuple(point[:2]) for point in drawn] == [pytest.approx(tips[0]), pytest.approx(tips[1])]

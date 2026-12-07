@@ -5,6 +5,7 @@ the fake controller, and skip if either is not on this machine.
 """
 from __future__ import annotations
 
+import csv
 import functools
 import json
 import time
@@ -17,14 +18,15 @@ import robot.robot_trash_picker as cli
 from camera.segmentation_realsense import is_lfs_pointer
 from robot import pick_sequence
 from robot.extrinsics import DEFAULT_CALIBRATION, HARDCODED_T_BASE_CAM, load_T_base_cam
-from robot.art_camera_client import MOCK_STEPS
+from robot.art_camera_client import MOCK_STEPS, X_MAX_MM
 from robot.frame_selection import EXPORT_DIR, SETTLE_S
 from robot.mock.fake_rapid import DROP, FakeRapid, parse_message
 from robot.operator_keys import OperatorKeys
 from robot.station_feed import StationFeed
 from synthetic import FakeDepth, FakeDetector, FakeSource, Intrinsics, detection, disc_mask
-# Imported at collection, before the autouse fixture swaps _exchange for a recorder.
-from test_station_feed import REAL_EXCHANGE, FakeAddin
+# The mock RobotStudio. REAL_EXCHANGE is captured at import, before the autouse fixture swaps
+# _exchange for a recorder; conftest's `robotstudio` fixture is the usual way in.
+from fake_station import REAL_EXCHANGE, FakeAddin
 
 HOME, GRIP_OPEN, GRIP_CLOSE = "-1,0,0,0", "-2,0,0,0", "-3,0,0,0"
 DEMO_CALIBRATION = DEFAULT_CALIBRATION.parent / "calibration_rosbag_demo.txt"
@@ -48,8 +50,6 @@ INTR = Intrinsics()
     ["--rosbag", "clip", "--no-station", "--hide-rgb"],
     ["--rosbag", "clip", "--no-station", "--hide-cloud"],
     ["--frame", "3"],
-    ["--one-at-a-time", "--rosbag", "clip.db3"],
-    ["--mock", "--one-at-a-time"],
 ])
 def test_flags_that_mean_nothing_together_are_refused(argv):
     with pytest.raises(SystemExit) as exit_info:
@@ -122,7 +122,11 @@ def fake_inputs(monkeypatch, tmp_path, no_window):
         pytest.fail("reached a prompt this test did not expect")
 
     monkeypatch.setattr(OperatorKeys, "wait_for", unplanned_prompt)
-    return ["--calibration", str(calibration), "--model", str(weights)], source
+    # --no-log by default: a run logs unless told not to, and these tests are about the control
+    # flow, not the record. Without it every one of them would write into the repo's experiments/
+    # and be asked for a verdict it has not scripted. The tests that are about the record pass
+    # --experiments-dir tmp_path instead.
+    return ["--calibration", str(calibration), "--model", str(weights), "--no-log"], source
 
 
 def picks_in(received):
@@ -169,19 +173,26 @@ def test_the_model_loads_then_the_robot_goes_home_then_inference_runs(rapid, fak
     assert at_inference[0] == [HOME, GRIP_OPEN]
 
 
-def test_a_camera_session_takes_the_frame_on_n_and_picks_from_it(rapid, fake_inputs, monkeypatch):
-    """The same session with no --rosbag: the real command line's camera path, on a fake camera."""
+def test_a_camera_session_grasps_the_nearest_then_previews_again_until_s(rapid, fake_inputs,
+                                                                         monkeypatch):
+    """The camera path: one grasp per detection, and the preview comes back after the grasp.
+
+    Where a clip works down one frame's whole list, the camera grasps only the nearest object and
+    then hands control back, so the next grasp is aimed from a frame taken after this one.
+    """
     args, source = fake_inputs
     monkeypatch.setattr(cli, "RealSenseSource", lambda: source)
-    presses = iter([None,       # the drain finds nothing queued
+    presses = iter([None,       # cycle 1: the drain finds nothing queued
                     None,       # frame 0
-                    "n"])       # frame 1
+                    "n",        # frame 1: take it and grasp the nearest
+                    None,       # cycle 2: the drain again
+                    "s"])       # end the run from the preview
     monkeypatch.setattr(OperatorKeys, "poll", lambda self, delay_ms=1: next(presses, None))
-    monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "s")
     assert cli.main(["--port", str(rapid.port), *args]) == 0
-    assert source.position == 2
-    assert source.stopped
-    assert picks_in(rapid.received) == ["2"]
+    assert picks_in(rapid.received) == ["2"]        # the nearest only, not the whole list
+    assert rapid.received[-1] == HOME
+    # A stream per cycle, each one stopped again before the arm moved into its view.
+    assert (source.starts, source.stops) == (2, 2)
 
 
 def test_quitting_the_preview_leaves_the_robot_at_home(rapid, fake_inputs, monkeypatch, capsys):
@@ -342,7 +353,8 @@ def test_the_program_loads_the_hardcoded_extrinsics_by_default(rapid, fake_input
                                                                capsys):
     args, _ = fake_inputs
     seen = extrinsics_loaded(monkeypatch)
-    assert cli.main(["--port", str(rapid.port), "--rosbag", "clip", "--model", args[3]]) == 0
+    assert cli.main(["--port", str(rapid.port), "--rosbag", "clip", "--model", args[3],
+                     "--no-log"]) == 0
     assert np.array_equal(seen[0], HARDCODED_T_BASE_CAM)
     assert "calibration: the hardcoded extrinsics" in capsys.readouterr().out
 
@@ -351,7 +363,7 @@ def test_a_camera_session_loads_them_as_well(rapid, fake_inputs, monkeypatch):
     args, source = fake_inputs
     monkeypatch.setattr(cli, "RealSenseSource", lambda: source)
     seen = extrinsics_loaded(monkeypatch)
-    assert cli.main(["--port", str(rapid.port), "--model", args[3]]) == 0
+    assert cli.main(["--port", str(rapid.port), "--model", args[3], "--no-log"]) == 0
     assert np.array_equal(seen[0], HARDCODED_T_BASE_CAM)
 
 
@@ -359,7 +371,7 @@ def test_calibration_still_overrides_them(rapid, fake_inputs, monkeypatch):
     args, _ = fake_inputs
     seen = extrinsics_loaded(monkeypatch)
     assert cli.main(["--port", str(rapid.port), "--rosbag", "clip", "--model", args[3],
-                     "--calibration", str(DEFAULT_CALIBRATION)]) == 0
+                     "--calibration", str(DEFAULT_CALIBRATION), "--no-log"]) == 0
     assert np.array_equal(seen[0], load_T_base_cam(DEFAULT_CALIBRATION))
 
 
@@ -375,13 +387,16 @@ def test_the_synthetic_calibration_works_on_this_machine(rapid, fake_inputs, mon
     args, _ = fake_inputs
     monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "s")
     assert cli.main(["--port", str(rapid.port), "--rosbag", "clip",
-                     "--calibration", str(DEMO_CALIBRATION), "--model", args[3]]) == 0
+                     "--calibration", str(DEMO_CALIBRATION), "--model", args[3],
+                     "--no-log"]) == 0
     assert rapid.received[:2] == [HOME, GRIP_OPEN]
 
 
 def test_a_bad_drop_location_fails_before_the_robot_is_contacted(rapid, fake_inputs, monkeypatch):
     args, _ = fake_inputs
-    monkeypatch.setitem(pick_sequence.DROP_LOCATIONS_MM, 0, (100.0, 0.0, 250.0))
+    # Derived, not spelled out: (100, 0, 250) was outside the old +-650 workspace and is inside
+    # the one ArtCamera.modx has now, so as a literal this stopped testing anything.
+    monkeypatch.setitem(pick_sequence.DROP_LOCATIONS_MM, 0, (X_MAX_MM + 50.0, 0.0, 250.0))
     with pytest.raises(SystemExit, match="DROP_LOCATIONS_MM"):
         cli.main(["--port", str(rapid.port), "--rosbag", "clip", *args])
     assert rapid.connections == 0
@@ -393,7 +408,12 @@ def test_the_summary_does_not_claim_an_object_was_held(rapid, fake_inputs, monke
     monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "s")
     cli.main(["--port", str(rapid.port), "--rosbag", "clip", *args])
     out = capsys.readouterr().out
-    assert "Finished 1 pick sequence" in out and "does not say" in out
+    assert "1 whole pick sequence" in out
+    # The summary must say what the count does and does not mean, or "1 sequence" reads as "one
+    # object in the bin". It never used to: this asserted a sentence no version of the program
+    # printed, so it had been failing rather than checking anything.
+    assert "does not say an object was really held" in out
+    assert "picked up" not in out and "in the bin" not in out
 
 
 def test_a_bad_frame_fails_before_the_robot_is_even_contacted(rapid, fake_inputs):
@@ -416,6 +436,25 @@ def test_a_lost_controller_mid_session_is_a_message_and_a_stop(fake_inputs, monk
         assert cli.main(["--port", str(server.port), "--rosbag", "clip", *args]) == 1
         assert len(server.received) == 4
     assert "STOPPED" in capsys.readouterr().err
+
+
+def test_a_lost_controller_mid_list_still_records_the_attempt_it_cut_short(fake_inputs, tmp_path,
+                                                                           monkeypatch):
+    """The clip path keeps the same promise the camera path does: the grasp that ended the run is
+    not the one row missing from picks.csv. By then the arm has moved and may be holding something.
+    """
+    args, _ = fake_inputs
+    without_no_log = [flag for flag in args if flag != "--no-log"]
+    monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "c")
+    with FakeRapid(script={3: None}) as server:     # the first descent
+        assert cli.main(["--port", str(server.port), "--rosbag", "clip", *without_no_log,
+                         "--experiments-dir", str(tmp_path / "exp")]) == 1
+    folder = next((tmp_path / "exp").iterdir())
+    with open(folder / "picks.csv", newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [row["verdict"] for row in rows] == ["aborted"]
+    assert rows[0]["sequence_ran"] == "0"
+    assert "complete" not in json.loads((folder / "meta.json").read_text())
 
 
 def test_a_rejection_while_holding_is_reported_as_a_stop(fake_inputs, capsys):
@@ -443,7 +482,7 @@ def test_a_real_clip_with_the_demo_calibration_completes_real_picks(
     """The real checkpoint and real pixels, on a frame just past where the depth has settled."""
     monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "c")
     assert cli.main(["--port", str(rapid.port), "--rosbag", f"{clip}.db3", "--frame", SETTLED_FRAME,
-                     "--calibration", str(DEMO_CALIBRATION)]) == 0
+                     "--calibration", str(DEMO_CALIBRATION), "--no-log"]) == 0
     assert rapid.received[:2] == [HOME, GRIP_OPEN]
     assert picks_in(rapid.received), "no object on this clip was picked with the demo calibration"
     assert rapid.received[-1] == HOME
@@ -476,7 +515,8 @@ def test_a_real_clip_with_the_real_calibration_picks_nothing(
     """
     monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "c")
     assert cli.main(["--port", str(rapid.port), "--rosbag", f"{clip}.db3",
-                     "--frame", SETTLED_FRAME, "--calibration", str(DEFAULT_CALIBRATION)]) == 0
+                     "--frame", SETTLED_FRAME, "--calibration", str(DEFAULT_CALIBRATION),
+                     "--no-log"]) == 0
     assert picks_in(rapid.received) == []
 
 
@@ -502,50 +542,13 @@ def test_the_settling_period_covers_the_bad_depth_of_every_clip(clip):
 def test_the_default_frame_is_the_last_one(rapid, no_window, rs_or_stub, monkeypatch, capsys):
     monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "s")
     assert cli.main(["--port", str(rapid.port), "--rosbag", f"{CLIPS[2]}.db3",
-                     "--calibration", str(DEMO_CALIBRATION)]) == 0
+                     "--calibration", str(DEMO_CALIBRATION), "--no-log"]) == 0
     assert "Detections on frame 141" in capsys.readouterr().out
 
 
 # =============================================================================
-# --one-at-a-time: pick the first target, then a fresh detection after the operator clears it
+# older runs
 # =============================================================================
-def test_one_at_a_time_picks_only_the_first_target_and_detects_again(rapid, fake_inputs,
-                                                                     monkeypatch, capsys):
-    args, source = fake_inputs
-    camera = FakeSource(source.frames * 3)
-    monkeypatch.setattr(cli, "RealSenseSource", lambda: camera)
-    presses = iter([None, None, "n",         # round 1: drain, frame 0, frame 1 -> 'n'
-                    None, "n",               # round 2: drain, frame 2 -> 'n'
-                    None, "q"])              # round 3: drain, frame 3 -> quit
-    monkeypatch.setattr(OperatorKeys, "poll", lambda self, delay_ms=1: next(presses, None))
-    assert cli.main(["--port", str(rapid.port), "--one-at-a-time", *args]) == 0
-    assert rapid.received.count(GRIP_OPEN) >= 1 and rapid.received[:2] == [HOME, GRIP_OPEN]
-    # one pick per round, each the nearest target (class 2), and no 'c'/'s' prompt in between
-    assert picks_in(rapid.received) == ["2", "2"]
-    out = capsys.readouterr().out
-    assert "Round 2" in out and "Finished: 2 round(s), 2 pick sequence(s)" in out
-
-
-def test_one_at_a_time_logs_each_round_and_the_summary_adds_them_up(rapid, fake_inputs,
-                                                                    monkeypatch, tmp_path):
-    from robot import experiment_summary
-    args, source = fake_inputs
-    monkeypatch.setattr(cli, "RealSenseSource", lambda: FakeSource(source.frames * 3))
-    presses = iter([None, None, "n", None, "n", None, "q"])
-    monkeypatch.setattr(OperatorKeys, "poll", lambda self, delay_ms=1: next(presses, None))
-    monkeypatch.setattr(OperatorKeys, "wait_for", lambda self, allowed: "y")
-    root = tmp_path / "experiments"
-    assert cli.main(["--port", str(rapid.port), "--one-at-a-time", "--experiment", "s5_stack3",
-                     "--experiments-dir", str(root), *args]) == 0
-    folders = sorted(path.name for path in root.iterdir())
-    assert [name.split("_", 2)[2] for name in folders] == ["s5_stack3_r1", "s5_stack3_r2"]
-    runs = experiment_summary.load(root)
-    assert [(run["meta"]["scenario"], run["meta"]["round"]) for run in runs] == [
-        ("s5_stack3", 1), ("s5_stack3", 2)]
-    (row,) = experiment_summary.per_scenario(runs)
-    assert (row["scenario"], row["n_runs"], row["n_picks"], row["success"]) == ("s5_stack3", 2, 2, 2)
-
-
 def test_the_summary_groups_older_runs_by_their_folder_name():
     from robot.experiment_summary import scenario_of
     assert scenario_of({"name": "20261127_141500_s1_easy", "meta": {}}) == "s1_easy"

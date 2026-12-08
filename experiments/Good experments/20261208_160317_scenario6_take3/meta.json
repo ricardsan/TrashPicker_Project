@@ -1,0 +1,93 @@
+{
+  "source": "the RealSense at 640x480, depth aligned to colour",
+  "rosbag": "",
+  "frame_requested": "",
+  "model": "C:\\Users\\jager\\Documents\\yolo_project\\Project_TrashPicker\\runs\\segment\\runs\\segment\\original-seg\\original-finetune-augment_v\\weights\\best.pt",
+  "conf": 0.7,
+  "calibration": "robot/T_base_cam_home_table3.npy",
+  "synthetic_calibration": false,
+  "T_base_cam": [
+    [
+      -0.023764,
+      -0.997182,
+      0.07115,
+      0.232122
+    ],
+    [
+      -0.999709,
+      0.023417,
+      -0.00571,
+      -0.032485
+    ],
+    [
+      0.004028,
+      -0.071265,
+      -0.997449,
+      0.625885
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "host": "127.0.0.1",
+  "mode": "camera",
+  "experiment": "20261208_160317_scenario6_take3",
+  "ground_truth": "",
+  "started": "2026-12-08T16:03:17",
+  "frame_index": 33,
+  "n_targets": 1,
+  "n_ground_truth": 0,
+  "n_matched": 0,
+  "unmatched_ground_truth": [],
+  "dropped": [],
+  "n_cycles": 5,
+  "cycles": [
+    {
+      "cycle": 1,
+      "frame_index": 31,
+      "timeline_index": 31,
+      "n_targets": 4,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 2,
+      "frame_index": 40,
+      "timeline_index": 72,
+      "n_targets": 4,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 3,
+      "frame_index": 52,
+      "timeline_index": 125,
+      "n_targets": 4,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 4,
+      "frame_index": 215,
+      "timeline_index": 341,
+      "n_targets": 2,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 5,
+      "frame_index": 33,
+      "timeline_index": 375,
+      "n_targets": 1,
+      "n_matched": 0,
+      "dropped": []
+    }
+  ],
+  "finished": "2026-12-08T16:10:40",
+  "completed_sequences": 5,
+  "n_grasps": 5,
+  "complete": true
+}

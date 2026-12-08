@@ -1,0 +1,117 @@
+{
+  "source": "the RealSense at 640x480, depth aligned to colour",
+  "rosbag": "",
+  "frame_requested": "",
+  "model": "C:\\Users\\jager\\Documents\\yolo_project\\Project_TrashPicker\\runs\\segment\\runs\\segment\\original-seg\\original-finetune-augment_v\\weights\\best.pt",
+  "conf": 0.7,
+  "calibration": "robot/T_base_cam_home_table3.npy",
+  "synthetic_calibration": false,
+  "T_base_cam": [
+    [
+      -0.023764,
+      -0.997182,
+      0.07115,
+      0.232122
+    ],
+    [
+      -0.999709,
+      0.023417,
+      -0.00571,
+      -0.032485
+    ],
+    [
+      0.004028,
+      -0.071265,
+      -0.997449,
+      0.625885
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "host": "127.0.0.1",
+  "mode": "camera",
+  "experiment": "20261208_143014_scenario5_take1",
+  "ground_truth": "",
+  "started": "2026-12-08T14:30:14",
+  "frame_index": 30,
+  "n_targets": 1,
+  "n_ground_truth": 0,
+  "n_matched": 0,
+  "unmatched_ground_truth": [],
+  "dropped": [],
+  "n_cycles": 8,
+  "cycles": [
+    {
+      "cycle": 1,
+      "frame_index": 38,
+      "timeline_index": 38,
+      "n_targets": 6,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 2,
+      "frame_index": 34,
+      "timeline_index": 73,
+      "n_targets": 4,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 3,
+      "frame_index": 57,
+      "timeline_index": 131,
+      "n_targets": 5,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 4,
+      "frame_index": 58,
+      "timeline_index": 190,
+      "n_targets": 5,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 5,
+      "frame_index": 33,
+      "timeline_index": 224,
+      "n_targets": 4,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 6,
+      "frame_index": 354,
+      "timeline_index": 579,
+      "n_targets": 2,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 7,
+      "frame_index": 32,
+      "timeline_index": 612,
+      "n_targets": 1,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 8,
+      "frame_index": 30,
+      "timeline_index": 643,
+      "n_targets": 1,
+      "n_matched": 0,
+      "dropped": []
+    }
+  ],
+  "finished": "2026-12-08T14:41:07",
+  "completed_sequences": 8,
+  "n_grasps": 8,
+  "complete": true
+}

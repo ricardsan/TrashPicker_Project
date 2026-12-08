@@ -1,0 +1,189 @@
+{
+  "source": "the RealSense at 640x480, depth aligned to colour",
+  "rosbag": "",
+  "frame_requested": "",
+  "model": "C:\\Users\\jager\\Documents\\yolo_project\\Project_TrashPicker\\runs\\segment\\runs\\segment\\original-seg\\original-finetune-augment_v\\weights\\best.pt",
+  "conf": 0.7,
+  "calibration": "robot/T_base_cam_home_table3.npy",
+  "synthetic_calibration": false,
+  "T_base_cam": [
+    [
+      -0.023764,
+      -0.997182,
+      0.07115,
+      0.232122
+    ],
+    [
+      -0.999709,
+      0.023417,
+      -0.00571,
+      -0.032485
+    ],
+    [
+      0.004028,
+      -0.071265,
+      -0.997449,
+      0.625885
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "host": "127.0.0.1",
+  "mode": "camera",
+  "experiment": "20261208_193727_scenario2_take2",
+  "ground_truth": "",
+  "started": "2026-12-08T19:37:27",
+  "frame_index": 321,
+  "n_targets": 1,
+  "n_ground_truth": 0,
+  "n_matched": 0,
+  "unmatched_ground_truth": [],
+  "dropped": [],
+  "n_cycles": 17,
+  "cycles": [
+    {
+      "cycle": 1,
+      "frame_index": 94,
+      "timeline_index": 94,
+      "n_targets": 12,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 2,
+      "frame_index": 42,
+      "timeline_index": 137,
+      "n_targets": 11,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 3,
+      "frame_index": 35,
+      "timeline_index": 173,
+      "n_targets": 10,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 4,
+      "frame_index": 49,
+      "timeline_index": 223,
+      "n_targets": 9,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 5,
+      "frame_index": 50,
+      "timeline_index": 274,
+      "n_targets": 8,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 6,
+      "frame_index": 51,
+      "timeline_index": 326,
+      "n_targets": 7,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 7,
+      "frame_index": 40,
+      "timeline_index": 367,
+      "n_targets": 6,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 8,
+      "frame_index": 56,
+      "timeline_index": 424,
+      "n_targets": 5,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 9,
+      "frame_index": 49,
+      "timeline_index": 474,
+      "n_targets": 4,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 10,
+      "frame_index": 40,
+      "timeline_index": 515,
+      "n_targets": 3,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 11,
+      "frame_index": 32,
+      "timeline_index": 548,
+      "n_targets": 3,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 12,
+      "frame_index": 44,
+      "timeline_index": 593,
+      "n_targets": 3,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 13,
+      "frame_index": 103,
+      "timeline_index": 697,
+      "n_targets": 2,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 14,
+      "frame_index": 44,
+      "timeline_index": 742,
+      "n_targets": 2,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 15,
+      "frame_index": 69,
+      "timeline_index": 812,
+      "n_targets": 2,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 16,
+      "frame_index": 311,
+      "timeline_index": 1124,
+      "n_targets": 2,
+      "n_matched": 0,
+      "dropped": []
+    },
+    {
+      "cycle": 17,
+      "frame_index": 321,
+      "timeline_index": 1446,
+      "n_targets": 1,
+      "n_matched": 0,
+      "dropped": []
+    }
+  ],
+  "finished": "2026-12-08T19:53:20",
+  "completed_sequences": 11,
+  "n_grasps": 17,
+  "complete": true
+}

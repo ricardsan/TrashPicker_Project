@@ -1,0 +1,4 @@
+CYCLE1 misclassified plastic as glass. picked shortest bottle
+CYCLE2 picked second tallest object brown glass bottle
+CYCLE3 picked tallest object plastic bottle
+

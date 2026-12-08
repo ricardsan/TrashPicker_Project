@@ -1,0 +1,7 @@
+Grasped second tallest object brown bottle first and tallest object second also mask 
+
+cycle3 discard
+
+cycle5 misclassified metal tin as glass.
+
+cycle8 discard

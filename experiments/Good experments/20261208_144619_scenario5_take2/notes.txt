@@ -1,0 +1,3 @@
+CYCLE1 picked second tallest (brown bottle) object instead of tallest.(plastic bottle)
+CYCLE2 picked shortest bottle (blue bottle) instead of tallest. (platic b)
+cycle 3 picked tallest object plastic bottle

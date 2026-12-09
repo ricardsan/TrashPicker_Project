@@ -1,0 +1,6 @@
+C4 Picked coffee jar centroid seems higher than plastic bottle which is taller
+C5 Picked brown bottle instead of plastic bottle
+C6 Picked egg carton instead of plastic bottle
+C7 Grasped tray instead of plastic bottle rolled. 
+C8 grasped plastic bottle instead of paper roll.
+C9 grasped glass bottle instead of paper roll.

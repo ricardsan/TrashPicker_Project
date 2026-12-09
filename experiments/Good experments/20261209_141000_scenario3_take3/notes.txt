@@ -1,0 +1,13 @@
+C1 went for cola can instead of tallest object plastic bottle
+C2 went for paper cup instead of tallest object plastic bottle
+C3 picked soap instead of tallest object plastic bottle
+C4 picked metal jar instead of tallest object plastic bottle
+C5 picked brown bottle instead of tallest object plastic bottle
+C6 picked up egg carton instead of tallest object plastic bottle
+C7 DISCARD
+C8 grasped tray instead of plastic bottle which rolled
+C10 grasped glass bottle instead of paper roll.
+C11 DISCARD
+C12 Z PAPER ROLL VALUE NOISEY PERCEIVED AS THE FLOOR AND SKIPPED
+
+ 

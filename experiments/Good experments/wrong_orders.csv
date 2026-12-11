@@ -1,0 +1,7 @@
+scenario,wrong_order_picks,documented_takes
+Scenario 1,0,0
+Scenario 2,26,3
+Scenario 3,19,3
+Scenario 4,0,3
+Scenario 5,3,2
+Scenario 6,5,3

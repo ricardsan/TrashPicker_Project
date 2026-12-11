@@ -1,0 +1,6 @@
+scenario,take,cycle,object,true_class,predicted_class,count
+Scenario 4,2,,cola can,metal,glass,1
+Scenario 4,3,,cola can,metal,glass,1
+Scenario 4,3,,cola can,metal,paper,1
+Scenario 5,1,C5,metal tin,metal,glass,1
+Scenario 6,2,C1,plastic bottle,plastic,glass,1

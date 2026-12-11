@@ -1,0 +1,7 @@
+scenario,expected_object,times_skipped
+Scenario 2,glass jar,26
+Scenario 3,plastic bottle,13
+Scenario 3,toilet roll,5
+Scenario 3,cola can,1
+Scenario 5,plastic bottle,3
+Scenario 6,plastic bottle,5

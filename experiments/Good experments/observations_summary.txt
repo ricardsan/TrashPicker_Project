@@ -1,0 +1,305 @@
+OBSERVATIONS FROM EXPERIMENT NOTES
+Source: experiments/Good experments/*/notes.txt
+Compiled: 2026-12-10
+Excluded: scenario2_old (all notes), all "discard" cycle lines.
+
+Conventions used below:
+- "Misclassification" = the material/class label assigned to an object was wrong.
+- "Wrong order" = the system picked an object other than the one the tallest-first
+  policy should have selected for that cycle (in Scenario 2/3 the intended target is
+  named explicitly in the notes, e.g. the glass jar or the tallest plastic bottle).
+- Cycles marked DISCARD in the raw notes are omitted from all counts.
+- 14 of the 23 run folders contain a notes.txt; the remaining 9 have no notes and are
+  therefore not represented in these counts (listed at the end).
+
+
+================================================================================
+PART 1 - PER-TRIAL SUMMARY
+================================================================================
+
+--------------------------------------------------------------------------------
+SCENARIO 1 - takes 1, 2, 3 (20261208_151806 / _153452 / _170057)
+--------------------------------------------------------------------------------
+No notes.txt recorded for any take. No observations available.
+
+--------------------------------------------------------------------------------
+SCENARIO 2 - take 1 (20261208_201904)
+--------------------------------------------------------------------------------
+Intended target each cycle: the glass jar (tallest object).
+Misclassifications: none recorded.
+Wrong-order picks: 9
+  C2  paper cup      instead of jar
+  C3  egg carton     instead of jar
+  C4  brown bottle   instead of jar
+  C5  paper roll     instead of jar
+  C6  plastic tray   instead of jar
+  C7  cola can       instead of jar
+  C9  plastic bottle instead of jar
+  C10 soap           instead of jar
+  C11 glass bottle   instead of jar
+Rolling: none recorded.
+Note: the jar was never selected first; the system worked through essentially the
+whole scene before reaching it.
+
+--------------------------------------------------------------------------------
+SCENARIO 2 - take 2 (20261208_204750)
+--------------------------------------------------------------------------------
+Intended target each cycle: the glass jar.
+Misclassifications: none recorded.
+Wrong-order picks: 8
+  C2  paper cup      instead of jar
+  C3  egg carton     instead of jar
+  C4  brown bottle   instead of jar
+  C5  paper roll     instead of jar
+  C6  plastic tray   instead of jar
+  C8  cola can       instead of jar
+  C9  plastic bottle instead of jar
+  C10 glass bottle   instead of jar
+Rolling: none recorded.
+Note: sequence reproduces take 1 almost exactly.
+
+--------------------------------------------------------------------------------
+SCENARIO 2 - take 3 (20261208_210759)
+--------------------------------------------------------------------------------
+Intended target each cycle: the glass jar.
+Misclassifications: none recorded.
+Wrong-order picks: 9
+  C2  paper cup      instead of jar
+  C3  egg carton     instead of jar
+  C4  brown bottle   instead of jar
+  C5  paper roll     instead of jar
+  C6  plastic tray   instead of jar
+  C7  cola can       instead of jar
+  C8  plastic bottle instead of jar
+  C9  soap           instead of jar
+  C10 glass bottle   instead of jar
+Rolling: none recorded.
+Note: identical ordering failure to takes 1 and 2 - highly repeatable, not random.
+
+--------------------------------------------------------------------------------
+SCENARIO 3 - take 1 (20261208_161647)
+--------------------------------------------------------------------------------
+Misclassifications: none recorded as a class error.
+Wrong-order picks: 5
+  C2  bottom glass bottle (the one under the can) was grasped; the can on top was
+      not detected at all and was displaced during the grasp
+  C5  metal tin         instead of the tallest plastic bottle
+  C6  brown bottle      instead of the tallest plastic bottle
+  C7  egg carton        instead of the toilet roll
+  C8  a bottle          instead of the toilet paper roll, which was the tallest object
+Rolling / displacement: at C6 a bottle was knocked over; at C2 the can was moved by
+the grasp.
+Detection failures: the can at C2 was undetected; the paper roll could not be grasped
+at all because it was never detected.
+
+--------------------------------------------------------------------------------
+SCENARIO 3 - take 2 (20261208_164029)
+--------------------------------------------------------------------------------
+No notes.txt recorded. No observations available.
+
+--------------------------------------------------------------------------------
+SCENARIO 3 - take 3 (20261209_141000)
+--------------------------------------------------------------------------------
+Intended target for C1-C8: the tallest object, the plastic bottle.
+Misclassifications: none recorded as a class error.
+Wrong-order picks: 8
+  C1  cola can      instead of the tallest object (plastic bottle)
+  C2  paper cup     instead of the tallest object
+  C3  soap          instead of the tallest object
+  C4  metal jar     instead of the tallest object
+  C5  brown bottle  instead of the tallest object
+  C6  egg carton    instead of the tallest object
+  C8  plastic tray  instead of the plastic bottle
+  C10 glass bottle  instead of the paper roll
+Rolling: at C8 the plastic bottle rolled.
+Detection failure: at C12 the paper roll's Z value was noisy, the roll was perceived
+as floor and the cycle was skipped.
+
+--------------------------------------------------------------------------------
+SCENARIO 3 - take 4 (20261209_144329)
+--------------------------------------------------------------------------------
+Misclassifications: none recorded as a class error.
+Wrong-order picks: 6
+  C4  coffee jar      instead of the plastic bottle - the jar's centroid was estimated
+      higher than that of the plastic bottle, which is physically taller
+  C5  brown bottle    instead of the plastic bottle
+  C6  egg carton      instead of the plastic bottle
+  C7  plastic tray    instead of the plastic bottle
+  C8  plastic bottle  instead of the paper roll
+  C9  glass bottle    instead of the paper roll
+Rolling: at C7 the plastic bottle rolled.
+Note: C4 gives the likely mechanism for the whole class of ordering errors - height is
+ranked from the centroid, not from the top of the object, so squat wide objects
+outrank tall thin ones.
+
+--------------------------------------------------------------------------------
+SCENARIO 4 - take 1 (20261207_161759)
+--------------------------------------------------------------------------------
+No notes.txt recorded. No observations available.
+
+--------------------------------------------------------------------------------
+SCENARIO 4 - take 2 (20261208_135146)
+--------------------------------------------------------------------------------
+Misclassifications: 1
+  Coca-Cola can misclassified as glass.
+Wrong-order picks: none recorded.
+Rolling: none recorded.
+Other: the point cloud was not updating during this run.
+
+--------------------------------------------------------------------------------
+SCENARIO 4 - take 3 (20261208_141829)
+--------------------------------------------------------------------------------
+Misclassifications: 1
+  Coca-Cola can split into two detections and classified as glass or paper.
+Wrong-order picks: none recorded.
+Rolling: none recorded.
+
+--------------------------------------------------------------------------------
+SCENARIO 5 - take 1 (20261208_143014)
+--------------------------------------------------------------------------------
+Misclassifications: 1
+  C5 metal tin misclassified as glass.
+Wrong-order picks: 1
+  C1  second-tallest object (brown bottle) grasped first; the tallest object was only
+      taken second. Mask issue noted on the same cycle.
+Rolling: none recorded.
+
+--------------------------------------------------------------------------------
+SCENARIO 5 - take 2 (20261208_144619)
+--------------------------------------------------------------------------------
+Misclassifications: none recorded.
+Wrong-order picks: 2
+  C1  brown bottle (second tallest) instead of the tallest plastic bottle
+  C2  blue bottle (shortest)        instead of the tallest plastic bottle
+Correct behaviour: C3 picked the tallest object, the plastic bottle.
+Rolling: none recorded.
+
+--------------------------------------------------------------------------------
+SCENARIO 5 - take 3 (20261208_150122)
+--------------------------------------------------------------------------------
+No notes.txt recorded. No observations available.
+
+--------------------------------------------------------------------------------
+SCENARIO 6 - take 1 (20261208_154410)
+--------------------------------------------------------------------------------
+Misclassifications: none recorded.
+Wrong-order picks: 1
+  C1  shortest glass bottle picked first
+Correct behaviour: C3 picked the tallest plastic bottle.
+Rolling: none recorded.
+
+--------------------------------------------------------------------------------
+SCENARIO 6 - take 2 (20261208_155331)
+--------------------------------------------------------------------------------
+Misclassifications: 1
+  C1 plastic misclassified as glass.
+Wrong-order picks: 2
+  C1  shortest bottle picked first
+  C2  second-tallest object (brown glass bottle) picked
+Correct behaviour: C3 picked the tallest plastic bottle.
+Rolling: none recorded.
+
+--------------------------------------------------------------------------------
+SCENARIO 6 - take 3 (20261208_160317)
+--------------------------------------------------------------------------------
+Misclassifications: none recorded.
+Wrong-order picks: 2
+  C1  second-tallest brown bottle picked first
+  C2  shortest glass bottle
+Correct behaviour: C4 picked the tallest plastic bottle.
+Rolling: none recorded.
+
+
+================================================================================
+PART 2 - OVERALL SUMMARY
+================================================================================
+
+RUNS COVERED
+  14 runs with notes, out of 23 run folders.
+  Scenario 1: 0 of 3 takes documented
+  Scenario 2: 3 of 3
+  Scenario 3: 3 of 4
+  Scenario 4: 3 of 3
+  Scenario 5: 2 of 3 (take 3 undocumented)
+  Scenario 6: 3 of 3
+
+1. MISCLASSIFICATIONS - 4 events in total, over 3 runs
+  Object                        Wrong label        Where
+  Coca-Cola can (metal)         glass              Scenario 4, take 2
+  Coca-Cola can (metal)         glass or paper,    Scenario 4, take 3
+                                split into two detections
+  Metal tin                     glass              Scenario 5, take 1, C5
+  Plastic bottle                glass              Scenario 6, take 2, C1
+
+  By object:  Coca-Cola can 2, metal tin 1, plastic bottle 1.
+  By wrong label: "glass" in 4 of 4 cases (plus "paper" as an alternative in one).
+  Observation: every recorded misclassification collapses onto the glass class, and
+  3 of the 4 involve metal. Glass is acting as the catch-all class for reflective
+  and specular surfaces.
+
+2. WRONG-ORDER PICKS - 53 events in total, over 11 runs
+  Per scenario:
+    Scenario 2:  26  (9 + 8 + 9 across takes 1-3)
+    Scenario 3:  19  (5 + 8 + 6 across takes 1, 3, 4)
+    Scenario 5:   3  (1 + 2 across takes 1-2)
+    Scenario 6:   5  (1 + 2 + 2 across takes 1-3)
+
+  Which object was wrongly picked, and how often:
+    brown glass bottle            10   S2 t1 C4, t2 C4, t3 C4; S3 t1 C6, t3 C5, t4 C5;
+                                       S5 t1 C1, t2 C1; S6 t2 C2, t3 C1
+    glass bottle (other/laying)    6   S2 t1 C11, t2 C10, t3 C10; S3 t1 C2, t3 C10, t4 C9
+    egg carton                     6   S2 t1 C3, t2 C3, t3 C3; S3 t1 C7, t3 C6, t4 C6
+    plastic tray                   5   S2 t1 C6, t2 C6, t3 C6; S3 t3 C8, t4 C7
+    plastic bottle                 5   S2 t1 C9, t2 C9, t3 C8; S3 t1 C8, t4 C8
+    paper cup                      4   S2 t1 C2, t2 C2, t3 C2; S3 t3 C2
+    cola can                       4   S2 t1 C7, t2 C8, t3 C7; S3 t3 C1
+    shortest / blue bottle         4   S5 t2 C2; S6 t1 C1, t2 C1, t3 C2
+    soap                           3   S2 t1 C10, t3 C9; S3 t3 C3
+    paper roll                     3   S2 t1 C5, t2 C5, t3 C5
+    metal tin / metal jar /        3   S3 t1 C5, t3 C4, t4 C4
+      coffee jar
+                                 ---
+                          total    53
+
+  Objects that were missed, i.e. should have been picked earlier but were not:
+    glass jar (Scenario 2)            - target of all 26 Scenario 2 errors
+    tallest plastic bottle (S3/S5/S6) - target of 21 errors (13 in S3, 3 in S5, 5 in S6)
+    paper / toilet roll (Scenario 3)  - target of 5 errors
+    can on top of bottle (S3 t1 C2)   - target of 1 error, the can was undetected
+                                        (26 + 21 + 5 + 1 = 53)
+
+  Observation: the failure is systematic, not stochastic. The three Scenario 2 takes
+  produced nearly the same wrong sequence (paper cup, egg carton, brown bottle,
+  paper roll, plastic tray, cola can, plastic bottle, soap, glass bottle) before the
+  jar was reached, and Scenario 3 takes 3 and 4 repeat each other in the same way.
+  Scenario 3 take 4, C4 states the probable cause: ranking is done on the detected
+  centroid height rather than the top of the object, so wide/squat items such as the
+  coffee jar and the tray outrank tall slim items such as the plastic bottle.
+  Scenarios 5 and 6 show a milder version of the same effect: the tallest plastic
+  bottle was consistently picked last, after the second-tallest brown bottle and the
+  shortest bottle, in every documented take.
+
+3. OBJECTS THAT ROLLED - 2 events
+  Plastic bottle, Scenario 3 take 3, C8 - rolled after the tray was grasped
+  Plastic bottle, Scenario 3 take 4, C7 - rolled after the tray was grasped
+  Both are the same object in the same situation, which makes it a reproducible
+  interaction: grasping the tray disturbs the plastic bottle lying next to it.
+
+  Related displacement, not strictly rolling:
+  A bottle was knocked over at Scenario 3 take 1, C6
+  The can was moved at Scenario 3 take 1, C2 while the bottle underneath was grasped
+
+4. DETECTION / PERCEPTION FAILURES (recorded alongside the above)
+  Scenario 3 take 1 - can on top of the bottle not detected at all
+  Scenario 3 take 1 - paper roll never detected, therefore never graspable
+  Scenario 3 take 3, C12 - paper roll Z value too noisy, read as floor, cycle skipped
+  Scenario 4 take 2 - point cloud not updating during the run
+  Scenario 4 take 3 - cola can fragmented into two separate detections
+
+RUNS WITHOUT NOTES (no observations available)
+  20261207_161759_scenario4_take1
+  20261208_150122_scenario5_take3
+  20261208_151806_scenario1_take1
+  20261208_153452_scenario1_take2
+  20261208_164029_scenario3_take2
+  20261208_170057_scenario1_take3

@@ -62,39 +62,39 @@ class FigureStyle:
 
 
 WRONG_ORDERS_STYLE = FigureStyle(
-    title="Picks made out of order, per scenario",
+    title="Nepareizā secībā veiktie satvērieni pa scenārijiem",
     xlabel="",
-    ylabel="# of picks",
+    ylabel="Satvērienu skaits",
     ylim=(0, 30),
     figsize=(7.0, 4.0),
 )
 
 WRONG_OBJECTS_STYLE = FigureStyle(
-    title="Objects picked too early",
+    title="Par agru satvertie objekti",
     xlabel="",
-    ylabel="# of early picks",
+    ylabel="Par agru veikto satvērienu skaits",
     ylim=(0, 12),
     figsize=(8.5, 4.6),
     tick_rotation=35,
 )
 
 IGNORED_OBJECTS_STYLE = FigureStyle(
-    title="Objects picked too late",
+    title="Izlaistie objekti, kas tika satverti par vēlu",
     xlabel="",
-    ylabel="# of skipped picks",
+    ylabel="Izlaišanas reižu skaits",
     ylim=(0, 30),
     figsize=(8.0, 4.4),
-    legend_title="Object Missed",
+    legend_title="Izlaistais objekts",
 )
 
 WRONG_CLASSES_STYLE = FigureStyle(
-    title="Misclassifications by class",
+    title="Nepareizās klasifikācijas (patiesā → piešķirtā klase)",
     xlabel="",
-    ylabel="# of misclassified detections",
+    ylabel="Nepareizi klasificēto satvērienu skaits",
     ylim=(0, 5),
     figsize=(7.0, 4.2),
     bar_width=0.55,
-    legend_title="Scenario",
+    legend_title="Scenārijs",
 )
 
 # How the two halves of a true -> predicted pair are joined into one bar label.
@@ -105,31 +105,31 @@ KEY_JOIN = " → "
 # overrides, not a restatement of the data -- deleting a line falls back to the CSV text.
 LABELS: dict[str, str] = {
     # scenarios
-    "Scenario 1": "Scenario 1",
-    "Scenario 2": "Scenario 2",
-    "Scenario 3": "Scenario 3",
-    "Scenario 4": "Scenario 4",
-    "Scenario 5": "Scenario 5",
-    "Scenario 6": "Scenario 6",
+    "Scenario 1": "1. scenārijs",
+    "Scenario 2": "2. scenārijs",
+    "Scenario 3": "3. scenārijs",
+    "Scenario 4": "4. scenārijs",
+    "Scenario 5": "5. scenārijs",
+    "Scenario 6": "6. scenārijs",
     # objects
-    "brown glass bottle": "Brown glass bottle",
-    "blue glass bottle": "Blue glass bottle",
-    "egg carton": "Egg carton",
-    "plastic tray": "Plastic tray",
-    "plastic bottle": "Plastic bottle",
-    "paper cup": "Paper cup",
-    "cola can": "Cola can",
-    "soap box": "Soap box",
-    "paper roll": "Paper roll",
-    "metal jar": "Metal jar",
-    "glass jar": "Glass jar",
-    "toilet roll": "Toilet roll",
+    "brown glass bottle": "Brūna stikla pudele",
+    "blue glass bottle": "Zila stikla pudele",
+    "egg carton": "Olu kartona iepakojums",
+    "plastic tray": "Plastmasas paplāte",
+    "plastic bottle": "Plastmasas pudele",
+    "paper cup": "Papīra krūze",
+    "cola can": "Alumīnija skārdene",
+    "soap box": "Ziepju tvertne",
+    "paper roll": "Tualetes papīra rullis",
+    "metal jar": "Metāla kafijas bundža",
+    "glass jar": "Stikla burka",
+    "toilet roll": "Tualetes papīra rullis",
     # material classes. A true -> predicted pair can be overridden whole, e.g.
     # "metal → glass": "Metal read as glass", or left to pick up the halves named here.
-    "glass": "Glass",
-    "metal": "Metal",
-    "paper": "Paper",
-    "plastic": "Plastic",
+    "glass": "Stikls",
+    "metal": "Metāls",
+    "paper": "Papīrs",
+    "plastic": "Plastmasa",
 }
 
 # Colour per legend entry: the object for the clustered figure, the scenario for the stacked one.

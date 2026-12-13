@@ -89,17 +89,17 @@ class FigureStyle:
 # Both figures keep the same ylim so a bar in one is read at the same scale as a bar in the other.
 # The tallest thing drawn is scenario 6 at 0.54 + 0.63 = 1.17 mm, which (0, 1.3) clears.
 CLASS_STYLE = FigureStyle(
-    title="Grasp Z error, per material class",
+    title="Satvēriena Z nobīde pa materiālu klasēm",
     xlabel="",
-    ylabel="mm",
+    ylabel="Z nobīde, mm",
     ylim=(0.0, 1.3),
     figsize=(7.0, 4.0),
 )
 
 SCENARIO_STYLE = FigureStyle(
-    title="Grasp Z error, per scenario",
+    title="Satvēriena Z nobīde pa scenārijiem",
     xlabel="",
-    ylabel="mm",
+    ylabel="Z nobīde, mm",
     ylim=(0.0, 1.3),
     figsize=(7.5, 4.0),
 )
@@ -109,17 +109,17 @@ SCENARIO_STYLE = FigureStyle(
 # a line falls back to the CSV text.
 LABELS: dict[str, str] = {
     # classes
-    "glass": "Glass",
-    "metal": "Metal",
-    "paper": "Paper",
-    "plastic": "Plastic",
+    "glass": "Stikls",
+    "metal": "Metāls",
+    "paper": "Papīrs",
+    "plastic": "Plastmasa",
     # scenarios
-    "scenario1": "Scenario 1",
-    "scenario2": "Scenario 2",
-    "scenario3": "Scenario 3",
-    "scenario4": "Scenario 4",
-    "scenario5": "Scenario 5",
-    "scenario6": "Scenario 6",
+    "scenario1": "1. scenārijs",
+    "scenario2": "2. scenārijs",
+    "scenario3": "3. scenārijs",
+    "scenario4": "4. scenārijs",
+    "scenario5": "5. scenārijs",
+    "scenario6": "6. scenārijs",
 }
 
 # ===========================================================================================

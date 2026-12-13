@@ -81,17 +81,17 @@ class FigureStyle:
 
 # Both figures keep the same ylim; see the module docstring for why this range.
 CLASS_STYLE = FigureStyle(
-    title="Detection confidence, per material class",
+    title="Detekcijas ticamība pa materiālu klasēm",
     xlabel="",
-    ylabel="confidence",
+    ylabel="Ticamība",
     ylim=(0.70, 1.00),
     figsize=(7.0, 4.2),
 )
 
 SCENARIO_STYLE = FigureStyle(
-    title="Detection confidence, per scenario",
+    title="Detekcijas ticamība pa scenārijiem",
     xlabel="",
-    ylabel="confidence",
+    ylabel="Ticamība",
     ylim=(0.70, 1.00),
     figsize=(8.0, 4.2),
 )
@@ -107,17 +107,17 @@ SCENARIO_ORDER = ("1", "2", "3", "4", "5", "6")
 # a line falls back to the CSV text.
 LABELS: dict[str, str] = {
     # the class column
-    "glass": "Glass",
-    "metal": "Metal",
-    "paper": "Paper",
-    "plastic": "Plastic",
+    "glass": "Stikls",
+    "metal": "Metāls",
+    "paper": "Papīrs",
+    "plastic": "Plastmasa",
     # the scenario column, which holds bare integers
-    "1": "Scenario 1",
-    "2": "Scenario 2",
-    "3": "Scenario 3",
-    "4": "Scenario 4",
-    "5": "Scenario 5",
-    "6": "Scenario 6",
+    "1": "1. scenārijs",
+    "2": "2. scenārijs",
+    "3": "3. scenārijs",
+    "4": "4. scenārijs",
+    "5": "5. scenārijs",
+    "6": "6. scenārijs",
 }
 
 # ===========================================================================================
